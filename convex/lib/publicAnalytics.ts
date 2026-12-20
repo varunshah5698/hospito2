@@ -20,6 +20,7 @@ export type PublicCaseLike = {
   acuity: string;
   createdAt: number;
   atSceneAt?: number;
+  patientOnboardAt?: number;
   handoffCompletedAt?: number;
   closedAt?: number;
   ambulanceAssignedAt?: number;
@@ -91,6 +92,21 @@ function round1(n: number): number {
 /** A case counts as resolved once handoff is recorded or the case is closed. */
 function resolvedAt(c: PublicCaseLike): number | undefined {
   return c.handoffCompletedAt ?? c.closedAt;
+}
+
+function daysBack(today: string, count: number): string[] {
+  return Array.from({ length: count }, (_, i) => shiftDay(today, -(count - 1 - i)));
+}
+
+function medianMinutes(pairs: Array<[start: number | undefined, end: number | undefined]>, maxMin: number): number | null {
+  const samples: number[] = [];
+  for (const [start, end] of pairs) {
+    if (start === undefined || end === undefined) continue;
+    const minutes = (end - start) / 60_000;
+    if (minutes >= 0 && minutes < maxMin) samples.push(minutes);
+  }
+  const m = median(samples);
+  return m === null ? null : round1(m);
 }
 
 export function buildPublicAnalytics(cases: PublicCaseLike[], nowMs: number): PublicAnalytics {
@@ -177,6 +193,126 @@ export function buildPublicAnalytics(cases: PublicCaseLike[], nowMs: number): Pu
       medianMin: medianMin === null ? null : round1(medianMin),
       deltaPct,
       trend,
+    },
+  };
+}
+
+export type PublicHospitalAnalytics = {
+  /** IST days, oldest first, ending today; incoming = cases routed here, resolved = handoff/close. */
+  daily: Array<{ day: string; incoming: number; resolved: number }>;
+  /** Cases routed here in the last 30 days by category, largest first. */
+  categories: Array<{ category: string; count: number }>;
+  /** Cases routed here in the last 30 days by acuity, largest first. */
+  acuity: Array<{ acuity: string; count: number }>;
+  totals: {
+    /** Cases created in the last 30 days and routed to this hospital. */
+    cases30d: number;
+    /** 30-day cohort outcomes: completed + active + cancelled = cases30d. */
+    completed30d: number;
+    active30d: number;
+    cancelled30d: number;
+    /** Cases currently active (any age). */
+    activeNow: number;
+    last24h: number;
+    prev24h: number;
+    /** Median minutes call → ambulance assigned. */
+    medianDispatchMin: number | null;
+    /** Median minutes patient onboard → arrived at this hospital. */
+    medianSceneToHospitalMin: number | null;
+    /** Median minutes call → arrived at this hospital. */
+    medianCallToArrivalMin: number | null;
+  };
+};
+
+const ACTIVE_STATUSES = new Set([
+  "NEW",
+  "TRIAGED",
+  "MATCHING",
+  "HOSPITAL_SELECTED",
+  "AMBULANCE_ASSIGNED",
+  "EN_ROUTE_TO_SCENE",
+  "PATIENT_ONBOARD",
+  "EN_ROUTE_TO_HOSPITAL",
+  "ARRIVED",
+  "BLOCKED",
+  "REROUTING",
+  "REQUIRES_REVIEW",
+]);
+
+/**
+ * Per-hospital aggregates over the cases routed to one destination hospital.
+ * Pass only rows already filtered to that hospital (by_destination index).
+ */
+export function buildPublicHospitalAnalytics(
+  cases: PublicCaseLike[],
+  nowMs: number,
+): PublicHospitalAnalytics {
+  const today = istDayKey(nowMs);
+  const days = daysBack(today, PUBLIC_ANALYTICS_DAYS);
+  const dayIndex = new Map(days.map((day, i) => [day, i]));
+  const daily = days.map((day) => ({ day, incoming: 0, resolved: 0 }));
+  const categoryCounts = new Map<string, number>();
+  const acuityCounts = new Map<string, number>();
+
+  let cases30d = 0;
+  let completed30d = 0;
+  let active30d = 0;
+  let cancelled30d = 0;
+  let activeNow = 0;
+  let last24h = 0;
+  let prev24h = 0;
+  const recent: PublicCaseLike[] = [];
+
+  for (const c of cases) {
+    if (ACTIVE_STATUSES.has(c.status)) activeNow += 1;
+    const resolved = resolvedAt(c);
+    if (resolved !== undefined) {
+      const resolvedIdx = dayIndex.get(istDayKey(resolved));
+      if (resolvedIdx !== undefined) daily[resolvedIdx].resolved += 1;
+    }
+    const createdIdx = dayIndex.get(istDayKey(c.createdAt));
+    if (createdIdx === undefined) continue;
+    recent.push(c);
+    cases30d += 1;
+    daily[createdIdx].incoming += 1;
+    categoryCounts.set(c.category, (categoryCounts.get(c.category) ?? 0) + 1);
+    acuityCounts.set(c.acuity, (acuityCounts.get(c.acuity) ?? 0) + 1);
+    if (resolved !== undefined) completed30d += 1;
+    else if (c.status === "CANCELLED") cancelled30d += 1;
+    else if (ACTIVE_STATUSES.has(c.status)) active30d += 1;
+    if (c.createdAt <= nowMs && nowMs - c.createdAt < DAY_MS) last24h += 1;
+    if (nowMs - c.createdAt >= DAY_MS && nowMs - c.createdAt < 2 * DAY_MS) prev24h += 1;
+  }
+
+  const sortedCounts = (map: Map<string, number>) =>
+    [...map.entries()]
+      .map(([key, count]) => ({ key, count }))
+      .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+
+  return {
+    daily,
+    categories: sortedCounts(categoryCounts).map(({ key, count }) => ({ category: key, count })),
+    acuity: sortedCounts(acuityCounts).map(({ key, count }) => ({ acuity: key, count })),
+    totals: {
+      cases30d,
+      completed30d,
+      active30d,
+      cancelled30d,
+      activeNow,
+      last24h,
+      prev24h,
+      medianDispatchMin: medianMinutes(
+        recent.map((c) => [c.createdAt, c.ambulanceAssignedAt]),
+        240,
+      ),
+      medianSceneToHospitalMin: medianMinutes(
+        recent.map((c) => [c.patientOnboardAt, c.arrivedHospitalAt]),
+        300,
+      ),
+      medianCallToArrivalMin: medianMinutes(
+        recent.map((c) => [c.createdAt, c.arrivedHospitalAt]),
+        300,
+      ),
     },
   };
 }

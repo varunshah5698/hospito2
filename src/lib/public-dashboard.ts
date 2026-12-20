@@ -14,7 +14,12 @@
  * from client components.
  */
 
-import { CASE_STATUS_LABEL, categoryMeta, type CaseStatus } from "@/lib/domain";
+import {
+  CASE_STATUS_LABEL,
+  EMERGENCY_CATEGORIES,
+  categoryMeta,
+  type CaseStatus,
+} from "@/lib/domain";
 
 export type PeriodKey = "24h" | "7d" | "30d";
 
@@ -233,6 +238,18 @@ export const SEVERITY_META: Record<EmergencySeverity, { label: string; color: st
   stable: { label: "Stable", color: "#22c55e" },
   unknown: { label: "Unknown", color: "#94a3b8" },
 };
+
+/** Dark-theme palette for emergency categories (distinct from the light-theme CSS vars). */
+export const EMERGENCY_CATEGORY_COLORS: Record<string, string> = {
+  cardiac: "#f87171",
+  stroke: "#c084fc",
+  trauma: "#fbbf24",
+  road_accident: "#60a5fa",
+  obstetric: "#f472b6",
+  general_critical: "#94a3b8",
+};
+
+const ACUITY_ORDER: EmergencySeverity[] = ["critical", "serious", "stable", "unknown"];
 
 export const ACTIVITY_META: Record<ActivityKind, { label: string; color: string }> = {
   reported: { label: "Emergency reported", color: "#f43f5e" },
@@ -576,6 +593,65 @@ export function buildActivity(events: DashboardSnapshot["activity"]): ActivityEv
     }
     return { id: e.id, kind: e.kind, time: e.at, title, detail, area };
   });
+}
+
+/** Shape returned by the public `hospitals.publicHospitalAnalytics` Convex query. */
+export type HospitalAnalyticsSnapshot = {
+  daily: Array<{ day: string; incoming: number; resolved: number }>;
+  categories: Array<{ category: string; count: number }>;
+  acuity: Array<{ acuity: string; count: number }>;
+  totals: {
+    cases30d: number;
+    completed30d: number;
+    active30d: number;
+    cancelled30d: number;
+    activeNow: number;
+    last24h: number;
+    prev24h: number;
+    medianDispatchMin: number | null;
+    medianSceneToHospitalMin: number | null;
+    medianCallToArrivalMin: number | null;
+  };
+};
+
+export type HospitalLoadPoint = { day: string; label: string; incoming: number; resolved: number };
+export type HospitalBreakdownSlice = { key: string; label: string; color: string; count: number };
+
+export function buildHospitalLoadSeries(
+  daily: HospitalAnalyticsSnapshot["daily"],
+): HospitalLoadPoint[] {
+  return daily.map((d) => ({
+    day: d.day,
+    label: dayMonth(d.day),
+    incoming: clampInt(d.incoming),
+    resolved: clampInt(d.resolved),
+  }));
+}
+
+export function buildHospitalCategoryBreakdown(
+  rows: HospitalAnalyticsSnapshot["categories"],
+): HospitalBreakdownSlice[] {
+  const counts = new Map(rows.map((r) => [r.category, clampInt(r.count)]));
+  return EMERGENCY_CATEGORIES.map((c) => ({
+    key: c.key,
+    label: c.label,
+    color: EMERGENCY_CATEGORY_COLORS[c.key] ?? "#94a3b8",
+    count: counts.get(c.key) ?? 0,
+  }))
+    .filter((s) => s.count > 0)
+    .sort((a, b) => b.count - a.count);
+}
+
+export function buildHospitalAcuityBreakdown(
+  rows: HospitalAnalyticsSnapshot["acuity"],
+): HospitalBreakdownSlice[] {
+  const counts = new Map(rows.map((r) => [r.acuity, clampInt(r.count)]));
+  return ACUITY_ORDER.map((key) => ({
+    key,
+    label: SEVERITY_META[key].label,
+    color: SEVERITY_META[key].color,
+    count: counts.get(key) ?? 0,
+  })).filter((s) => s.count > 0);
 }
 
 function emptyDashboard(now: Date): DashboardData {

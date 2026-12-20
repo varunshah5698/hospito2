@@ -9,6 +9,7 @@ import {
 } from "@/lib/public-dashboard";
 import { clockTime, cn, dateTime, relativeTime } from "@/lib/utils";
 import { EmptyNote, Modal, Panel, PanelHeader, SimulatedBadge, StatusPill } from "./primitives";
+import { HospitalAnalytics } from "./hospital-analytics";
 
 const STATUS_FILTERS: Array<{ key: "all" | HospitalStatus; label: string }> = [
   { key: "all", label: "All" },
@@ -272,6 +273,7 @@ export function HospitalDetailModal({
       title={hospital.displayName}
       subtitle={`${hospital.categoryLabel} · ${hospital.area}, Mumbai`}
       onClose={onClose}
+      size="xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           {onBack ? (
@@ -319,6 +321,9 @@ export function HospitalDetailModal({
             Registered as <span className="text-slate-200">{hospital.name}</span>
           </p>
         )}
+
+        <HospitalAnalytics hospital={hospital} />
+
         <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
           {facts.map(([k, v]) => (
             <div key={k} className="rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-2.5">
@@ -328,8 +333,9 @@ export function HospitalDetailModal({
           ))}
         </dl>
         <p className="rounded-xl border border-amber-400/20 bg-amber-400/[0.07] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200/90">
-          Demonstration data: capacity, ICU counts, status and update timestamps are simulated for this
-          showcase and do not represent a live hospital feed. In an emergency, call 108.
+          Demonstration data: ICU counts, readiness status and update timestamps are simulated
+          capacity for this showcase and do not represent a live hospital feed. Case analytics are
+          computed from case records. In an emergency, call 108.
         </p>
         <p className="text-[10.5px] text-slate-500">
           Timestamp shown: {dateTime(hospital.lastUpdated)} IST

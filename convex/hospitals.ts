@@ -7,7 +7,11 @@ import {
   type SessionUser,
 } from "./lib/authz";
 import { generalReadinessInputs, hospitalReadiness } from "./lib/readiness";
-import { buildPublicActivity, buildPublicAnalytics } from "./lib/publicAnalytics";
+import {
+  buildPublicActivity,
+  buildPublicAnalytics,
+  buildPublicHospitalAnalytics,
+} from "./lib/publicAnalytics";
 
 const iso = (ms: number | undefined | null) =>
   ms === undefined || ms === null ? null : new Date(ms).toISOString();
@@ -389,6 +393,29 @@ export const publicNetwork = query({
       activeCount: activeCaseRows.length,
       analytics,
       activity,
+    };
+  },
+});
+
+/**
+ * Public, read-only analytics for one hospital: case load, category/acuity mix,
+ * outcomes and median response times computed from cases routed to it. Returns
+ * no patient identity, clinical notes, case numbers or exact coordinates.
+ */
+export const publicHospitalAnalytics = query({
+  args: { hospitalId: v.id("hospitals") },
+  handler: async (ctx, { hospitalId }) => {
+    const hospital = await ctx.db.get(hospitalId);
+    if (!hospital || !hospital.isActive) return null;
+    const cases = await ctx.db
+      .query("emergencyCases")
+      .withIndex("by_destination", (q) => q.eq("destinationHospitalId", hospitalId))
+      .collect();
+    const nowMs = Date.now();
+    return {
+      hospitalId,
+      generatedAt: new Date(nowMs).toISOString(),
+      ...buildPublicHospitalAnalytics(cases, nowMs),
     };
   },
 });

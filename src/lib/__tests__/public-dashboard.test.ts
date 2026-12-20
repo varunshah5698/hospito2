@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildHospitalAcuityBreakdown,
+  buildHospitalCategoryBreakdown,
+  buildHospitalLoadSeries,
   buildIncidentRoutes,
   buildPublicDashboard,
   classifyHospitalCategory,
@@ -334,6 +337,40 @@ describe("public dashboard data layer", () => {
     expect(routes[0].coordinates.length).toBeGreaterThan(10);
     expect(routes[0].coordinates[0][0]).toBeCloseTo(data.emergencies[0].lon, 3);
     expect(routes[0].coordinates.at(-1)?.[1]).toBeCloseTo(19.05, 3);
+  });
+
+  it("maps per-hospital analytics into chart-ready series", () => {
+    const daily = Array.from({ length: 30 }, (_, i) => ({
+      day: new Date(Date.UTC(2026, 10, 21) + i * 86_400_000).toISOString().slice(0, 10),
+      incoming: i === 29 ? 2 : 0,
+      resolved: i === 29 ? 1 : 0,
+    }));
+    const load = buildHospitalLoadSeries(daily);
+    expect(load[29]).toEqual({ day: "2026-12-20", label: "20 Dec", incoming: 2, resolved: 1 });
+
+    const categories = buildHospitalCategoryBreakdown([
+      { category: "stroke", count: 1 },
+      { category: "cardiac", count: 3 },
+      { category: "not_a_category", count: 2 },
+    ]);
+    expect(categories.map((c) => [c.key, c.label, c.count])).toEqual([
+      ["cardiac", "Cardiac", 3],
+      ["stroke", "Stroke", 1],
+    ]);
+    expect(categories.every((c) => c.color.startsWith("#"))).toBe(true);
+
+    const acuity = buildHospitalAcuityBreakdown([
+      { acuity: "stable", count: 1 },
+      { acuity: "critical", count: 3 },
+      { acuity: "not_an_acuity", count: 9 },
+    ]);
+    expect(acuity.map((a) => [a.key, a.label, a.count])).toEqual([
+      ["critical", "Critical", 3],
+      ["stable", "Stable", 1],
+    ]);
+
+    expect(buildHospitalCategoryBreakdown([])).toEqual([]);
+    expect(buildHospitalAcuityBreakdown([])).toEqual([]);
   });
 
   it("returns an honest empty state when the snapshot is unavailable", () => {

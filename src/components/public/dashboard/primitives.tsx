@@ -158,7 +158,7 @@ export function Modal({
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  size?: "md" | "lg";
+  size?: "md" | "lg" | "xl";
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -187,7 +187,7 @@ export function Modal({
         aria-label={title}
         className={cn(
           "relative flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-[#1c3a63]/80 bg-[#081729] text-slate-100 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]",
-          size === "lg" ? "max-w-2xl" : "max-w-lg",
+          size === "xl" ? "max-w-4xl" : size === "lg" ? "max-w-2xl" : "max-w-lg",
         )}
       >
         <div className="flex items-start gap-3 border-b border-white/[0.07] px-5 py-4">
