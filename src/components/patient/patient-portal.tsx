@@ -31,6 +31,33 @@ import {
   type SharedLocation,
 } from "@/lib/patient/client";
 
+/** Short attention chime for new emergency updates; silently skipped when audio is blocked. */
+function playPatientChime(tone: "info" | "success" | "warning" | "critical") {
+  if (typeof window === "undefined") return;
+  try {
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+    const ctx = new Ctor();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(tone === "critical" || tone === "warning" ? 880 : 660, now);
+    osc.frequency.setValueAtTime(tone === "critical" || tone === "warning" ? 660 : 880, now + 0.14);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.14, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.34);
+    window.setTimeout(() => void ctx.close().catch(() => undefined), 600);
+  } catch {
+    // Audio notifications are best-effort.
+  }
+}
+
 export function PatientPortal({
   networkAvailable,
   hospitalCount,
@@ -179,11 +206,15 @@ export function PatientPortal({
     const latest = view.latestNotification;
     if (!latest || latest.id === lastNotificationRef.current) return;
     lastNotificationRef.current = latest.id;
+    const opts = { description: latest.body };
     if (latest.tone === "warning" || latest.tone === "critical") {
-      toast.warning(latest.title, { description: latest.body });
-    } else if (latest.id === "assigned" || latest.id === "arriving") {
-      toast(latest.title, { description: latest.body });
+      toast.warning(latest.title, opts);
+    } else if (latest.tone === "success") {
+      toast.success(latest.title, opts);
+    } else {
+      toast(latest.title, opts);
     }
+    playPatientChime(latest.tone);
   }, [view]);
 
   const sendMessage = useCallback(
@@ -500,6 +531,7 @@ export function PatientPortal({
       ) : (
         <HomeView
           onStartAssistant={() => setChatOpen(true)}
+          onFindAmbulance={() => setChatOpen(true)}
           location={location}
           locationBusy={locationBusy}
           locationMessage={locationMessage}

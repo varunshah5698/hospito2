@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { route } from "@/lib/routing";
 import { withDispatchStore, readDispatchStore } from "@/lib/dispatch/store";
 import { buildDriverState } from "@/lib/dispatch/driver-state";
-import { driverLastKnown } from "@/lib/dispatch/engine";
+import { driverLastKnown, pendingOfferFor } from "@/lib/dispatch/engine";
 import type { OfferEtaCache } from "@/lib/dispatch/types";
 
 const ETA_CACHE_MS = 20_000;
@@ -26,7 +26,7 @@ async function GET(_request: Request, context: { params: Promise<{ id: string }>
     if (!driver.activeRequestId || driver.status !== "OFFER_RECEIVED") return null;
     const request = store.requests[driver.activeRequestId];
     const live = request?.live;
-    if (!request || !live || live.status !== "OFFER_PENDING" || live.offer?.ambulanceId !== driver.id) return null;
+    if (!request || !live || !pendingOfferFor(live, driver.id)) return null;
     const from = driverLastKnown(driver);
     return {
       requestId: request.id,
@@ -81,7 +81,7 @@ async function GET(_request: Request, context: { params: Promise<{ id: string }>
     if (freshCache) {
       const request = store.requests[probe.requestId];
       const live = request?.live;
-      if (request && live && live.status === "OFFER_PENDING" && live.offer?.ambulanceId === driver.id) {
+      if (request && live && pendingOfferFor(live, driver.id)) {
         live.offerEta = freshCache;
       }
     }

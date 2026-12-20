@@ -8,6 +8,7 @@ import type { EmergencyRequestRecord } from "@/lib/patient/types";
 import {
   DRIVER_ACTIONS,
   estimateOfferDistanceKm,
+  pendingOfferFor,
   type DispatchStore,
 } from "./engine";
 import { CATEGORY_SHORT_LABEL, EVENT_LABEL, URGENCY_DRIVER_LABEL } from "./labels";
@@ -38,7 +39,8 @@ export function buildDriverState(store: DispatchStore, driver: DriverRecord, now
   const activeLive = active?.live ?? null;
 
   let offer: DriverOfferView | null = null;
-  if (active && activeLive && activeLive.status === "OFFER_PENDING" && activeLive.offer?.ambulanceId === driver.id) {
+  const ownOffer = activeLive ? pendingOfferFor(activeLive, driver.id) : null;
+  if (active && activeLive && ownOffer) {
     const cached = activeLive.offerEta && activeLive.offerEta.ambulanceId === driver.id ? activeLive.offerEta : null;
     const fallbackKm = estimateOfferDistanceKm(store, active);
     offer = {
@@ -56,8 +58,8 @@ export function buildDriverState(store: DispatchStore, driver: DriverRecord, now
       preferredHospital: activeLive.destination
         ? { name: activeLive.destination.name, area: activeLive.destination.area }
         : null,
-      offeredAt: activeLive.offer.offeredAt,
-      expiresAt: activeLive.offer.expiresAt,
+      offeredAt: ownOffer.offeredAt,
+      expiresAt: ownOffer.expiresAt,
     };
   }
 

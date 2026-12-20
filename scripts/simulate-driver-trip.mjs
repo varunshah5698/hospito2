@@ -105,29 +105,35 @@ async function main() {
   const requestId = created.json.request.id;
   const emergencyId = created.json.request.emergencyId;
 
-  // 1. Offer goes to nearest suitable available online driver (amb-02).
+  // 1. Offer is sent to every available online driver at once (amb-02 and amb-01).
   const offerFor2 = (await driverState("amb-02")).offer;
+  const offerFor1 = (await driverState("amb-01")).offer;
   check(offerFor2?.requestId === requestId, "nearest driver (MH-02) receives the offer");
+  check(offerFor1?.requestId === requestId, "other available driver (MH-01) also receives the offer");
   check(offerFor2?.pickup.lat === 19.0726 && offerFor2?.pickup.lon === 72.8845, "offer carries exact patient-selected pickup coordinates");
   check(offerFor2?.preferredHospital?.name === chosenHospital.name, "offer carries patient's preferred hospital");
   const patientDuringOffer = await patientView(requestId);
   check(patientDuringOffer.status === "ASSIGNING" && patientDuringOffer.ambulance === null, "patient sees searching, not an unconfirmed assignment");
 
-  // 2. Let the 15-second offer expire -> reassignment to amb-01.
-  const waitMs = Math.max(0, offerFor2.expiresAt - Date.now()) + 1200;
+  // 2. amb-02 rejects: amb-01 keeps the offer, patient still not assigned.
+  const rejectedEarly = await api("/api/driver/amb-02/offer", { method: "POST", body: JSON.stringify({ requestId, action: "reject" }) });
+  check(rejectedEarly.ok, "driver rejects the offer");
+  check((await driverState("amb-02")).offer === null, "rejecting driver no longer holds the offer");
+  check((await driverState("amb-01")).offer?.requestId === requestId, "other offered driver keeps the offer after a rejection");
+
+  // 3. amb-01 lets the 15-second offer expire -> nobody left -> request waits.
+  const waitMs = Math.max(0, offerFor1.expiresAt - Date.now()) + 1200;
   console.log(`...   waiting ${Math.ceil(waitMs / 1000)}s for the 15-second offer to expire`);
   await sleep(waitMs);
-  const offerFor1 = (await driverState("amb-01")).offer;
-  check(offerFor1?.requestId === requestId, "expired offer reassigns automatically to next driver (MH-01)");
-  check((await driverState("amb-02")).offer === null, "expired driver no longer holds the offer");
-
-  // 3. amb-01 rejects -> nobody left online -> request waits.
-  const rejected = await api("/api/driver/amb-01/offer", { method: "POST", body: JSON.stringify({ requestId, action: "reject" }) });
-  check(rejected.ok, "driver rejects the offer");
+  await api("/api/driver/amb-01/state");
   const waitingView = await patientView(requestId);
-  check(waitingView.status === "ASSIGNING" && waitingView.ambulance === null, "patient stays in searching state after rejection");
+  check((await driverState("amb-01")).offer === null, "expired driver no longer holds the offer");
+  check(waitingView.status === "ASSIGNING" && waitingView.ambulance === null, "patient stays in searching state after expiry and rejection");
 
-  // 4. A new driver comes online and picks up the waiting request.
+  // 4. A new driver comes online and picks up the waiting request (other drivers offline for a deterministic run).
+  for (const d of roster.json.drivers) {
+    if (d.id !== "amb-03") await setOnline(d.id, false);
+  }
   await setOnline("amb-03", true);
   const offerFor3 = (await driverState("amb-03")).offer;
   check(offerFor3?.requestId === requestId, "newly online available driver receives the waiting request");

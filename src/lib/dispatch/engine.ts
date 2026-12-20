@@ -21,6 +21,7 @@ import type {
   LiveDestination,
   LiveDispatch,
   LiveEvent,
+  LiveOffer,
   LiveRouteSnapshot,
   LiveRouteLeg,
   ReportKind,
@@ -149,102 +150,136 @@ function releaseOfferDriver(driver: DriverRecord | null, requestId: string, now:
   }
 }
 
+/** All currently open offers on a request (tolerates records stored before fan-out). */
+export function liveOffers(live: LiveDispatch): LiveOffer[] {
+  if (Array.isArray(live.offers)) return live.offers;
+  return live.offer ? [live.offer] : [];
+}
+
+function setOffers(live: LiveDispatch, offers: LiveOffer[]): void {
+  live.offers = offers;
+  live.offer = offers[0] ?? null;
+}
+
+/** The open offer held by one driver on this emergency request, if any. */
+export function pendingOfferFor(live: LiveDispatch | null | undefined, driverId: string): LiveOffer | null {
+  if (!live || live.status !== "OFFER_PENDING") return null;
+  return liveOffers(live).find((o) => o.ambulanceId === driverId) ?? null;
+}
+
 /**
- * Offers the request to the nearest suitable, available, online ambulance that
- * has not already rejected it. Returns the chosen driver or null.
+ * Offers the request to every suitable, available, online ambulance that has
+ * not already rejected it. The first driver to accept wins. Returns the
+ * nearest offered driver or null when nobody is available.
  */
 export function offerNext(store: DispatchStore, request: EmergencyRequestRecord, now: number): DriverRecord | null {
   const live = request.live;
   if (!live) return null;
   if (live.status !== "SEARCHING" && live.status !== "OFFER_PENDING") return null;
-  if (live.offer) return null;
+  const existing = liveOffers(live).filter((o) => o.expiresAt > now);
+  if (existing.length) {
+    const primary = existing[0];
+    return store.drivers[primary.ambulanceId] ?? null;
+  }
+  if (liveOffers(live).length) setOffers(live, []);
 
   const pickup = { lat: request.location.lat, lon: request.location.lon };
-  const candidates = Object.values(store.drivers)
+  const free = Object.values(store.drivers)
     .filter((d) => isFree(d) && !live.rejectedBy.includes(d.id) && d.activeRequestId === null)
-    .map((d) => {
-      const pos = driverLastKnown(d);
-      const km = haversineKm(pos, pickup);
-      const suitable = isSuitableFor(request.summary.category, d.vehicleCategory);
-      return { driver: d, km, score: km + (suitable ? 0 : 4) };
-    })
-    .sort((a, b) => a.score - b.score || a.km - b.km);
+    .map((d) => ({ driver: d, km: haversineKm(driverLastKnown(d), pickup) }))
+    .sort((a, b) => a.km - b.km);
+  const suitable = free.filter((c) => isSuitableFor(request.summary.category, c.driver.vehicleCategory));
+  const pool = suitable.length ? suitable : free;
 
-  const chosen = candidates[0]?.driver ?? null;
-  if (!chosen) {
+  if (!pool.length) {
     if (live.status !== "SEARCHING") {
       live.status = "SEARCHING";
       pushEvent(request, { action: "searching", actorRole: "system", actorId: "dispatch", patientVisible: true }, now);
     }
+    recordUpdated(request, now);
     return null;
   }
 
-  live.status = "OFFER_PENDING";
-  live.offer = {
-    ambulanceId: chosen.id,
-    code: chosen.code,
+  const offers: LiveOffer[] = pool.map(({ driver }) => ({
+    ambulanceId: driver.id,
+    code: driver.code,
     offeredAt: now,
     expiresAt: now + OFFER_TTL_MS,
-  };
+  }));
+  setOffers(live, offers);
+  live.status = "OFFER_PENDING";
   live.offerEta = null;
-  chosen.activeRequestId = request.id;
-  chosen.status = "OFFER_RECEIVED";
-  chosen.updatedAt = now;
-  pushNotification(
-    chosen,
-    {
-      tone: "critical",
-      title: `Incoming emergency · ${request.emergencyId}`,
-      body: `${request.location.label} · ${request.summary.category.replace(/_/g, " ")} · respond within 15 s`,
-    },
-    now,
-  );
+  for (const { driver } of pool) {
+    driver.activeRequestId = request.id;
+    driver.status = "OFFER_RECEIVED";
+    driver.updatedAt = now;
+    pushNotification(
+      driver,
+      {
+        tone: "critical",
+        title: `Incoming emergency · ${request.emergencyId}`,
+        body: `${request.location.label} · ${request.summary.category.replace(/_/g, " ")} · respond within 15 s`,
+      },
+      now,
+    );
+  }
   pushEvent(
     request,
     {
       action: "offer_sent",
       actorRole: "system",
       actorId: "dispatch",
-      detail: `${chosen.code} offered · expires in 15 s`,
+      detail: `${offers.map((o) => o.code).join(", ")} offered · expires in 15 s`,
     },
     now,
   );
   recordUpdated(request, now);
-  return chosen;
+  return pool[0].driver;
 }
 
-/** Expires offers past their 15-second deadline and reassigns to the next ambulance. */
+/** Expires offers past their 15-second deadline and re-offers to the next available ambulances. */
 export function expireOffers(store: DispatchStore, now: number): void {
   for (const request of Object.values(store.requests)) {
     const live = request.live;
-    if (!live || live.status !== "OFFER_PENDING" || !live.offer) continue;
-    if (now < live.offer.expiresAt) continue;
-    const driver = store.drivers[live.offer.ambulanceId] ?? null;
-    if (!live.rejectedBy.includes(live.offer.ambulanceId)) live.rejectedBy.push(live.offer.ambulanceId);
+    if (!live || live.status !== "OFFER_PENDING") continue;
+    const offers = liveOffers(live);
+    if (!offers.length) continue;
+    const expired = offers.filter((o) => now >= o.expiresAt);
+    if (!expired.length) continue;
+    const remaining = offers.filter((o) => now < o.expiresAt);
+    for (const offer of expired) {
+      const driver = store.drivers[offer.ambulanceId] ?? null;
+      if (!live.rejectedBy.includes(offer.ambulanceId)) live.rejectedBy.push(offer.ambulanceId);
+      if (driver) {
+        pushNotification(
+          driver,
+          {
+            tone: "warning",
+            title: "Offer expired",
+            body: `${request.emergencyId} was not accepted in 15 s and moved to other available ambulances.`,
+          },
+          now,
+        );
+      }
+      releaseOfferDriver(driver, request.id, now);
+    }
     pushEvent(
       request,
       {
         action: "offer_expired",
         actorRole: "system",
         actorId: "dispatch",
-        detail: `${live.offer.code} did not respond`,
+        detail: `${expired.map((o) => o.code).join(", ")} did not respond`,
       },
       now,
     );
-    if (driver) {
-      pushNotification(
-        driver,
-        {
-          tone: "warning",
-          title: "Offer expired",
-          body: `${request.emergencyId} was offered to the next available ambulance.`,
-        },
-        now,
-      );
-    }
-    releaseOfferDriver(driver, request.id, now);
-    live.offer = null;
     live.offerEta = null;
+    if (remaining.length) {
+      setOffers(live, remaining);
+      recordUpdated(request, now);
+      continue;
+    }
+    setOffers(live, []);
     live.status = "SEARCHING";
     offerNext(store, request, now);
   }
@@ -326,13 +361,35 @@ export function acceptOffer(
   const live = request?.live;
   if (!request || !live) return fail("request_not_found", "Emergency request not found.");
   if (live.assignment) return fail("already_assigned", "This emergency already has an assigned ambulance.");
-  if (live.status !== "OFFER_PENDING" || !live.offer) return fail("no_offer", "There is no active offer for this emergency.");
-  if (live.offer.ambulanceId !== driverId) return fail("not_offered", "This request is not offered to your ambulance.");
-  if (now >= live.offer.expiresAt) return fail("offer_expired", "The 15-second acceptance window has expired.");
+  const offers = liveOffers(live);
+  if (live.status !== "OFFER_PENDING" || !offers.length) return fail("no_offer", "There is no active offer for this emergency.");
+  const own = offers.find((o) => o.ambulanceId === driverId);
+  if (!own) return fail("not_offered", "This request is not offered to your ambulance.");
+  if (now >= own.expiresAt) return fail("offer_expired", "The 15-second acceptance window has expired.");
   if (!driver.online) return fail("driver_offline", "Go online before accepting a request.");
   if (driver.activeRequestId !== requestId || driver.status !== "OFFER_RECEIVED") {
     return fail("driver_busy", "Your ambulance is not free to accept this request.");
   }
+
+  // First acceptance wins: release every other driver who held an open offer.
+  for (const offer of offers) {
+    if (offer.ambulanceId === driverId) continue;
+    const other = store.drivers[offer.ambulanceId] ?? null;
+    releaseOfferDriver(other, request.id, now);
+    if (other) {
+      pushNotification(
+        other,
+        {
+          tone: "info",
+          title: "Request taken by another ambulance",
+          body: `${request.emergencyId} was accepted by ${driver.code}. You are available for the next emergency.`,
+        },
+        now,
+      );
+    }
+  }
+  setOffers(live, []);
+  live.offerEta = null;
 
   const assignment: LiveAssignment = {
     ambulanceId: driver.id,
@@ -345,8 +402,6 @@ export function acceptOffer(
     acceptedAt: now,
   };
   live.assignment = assignment;
-  live.offer = null;
-  live.offerEta = null;
   live.status = "REQUEST_ACCEPTED";
   live.timestamps.acceptedAt = now;
   driver.status = "REQUEST_ACCEPTED";
@@ -386,20 +441,29 @@ export function rejectOffer(
   const request = store.requests[requestId];
   const live = request?.live;
   if (!request || !live) return fail("request_not_found", "Emergency request not found.");
-  if (live.status !== "OFFER_PENDING" || !live.offer) return fail("no_offer", "There is no active offer for this emergency.");
-  if (live.offer.ambulanceId !== driverId) return fail("not_offered", "This request is not offered to your ambulance.");
   if (live.assignment) return fail("already_assigned", "This emergency already has an assigned ambulance.");
+  const offers = liveOffers(live);
+  if (live.status !== "OFFER_PENDING" || !offers.length) return fail("no_offer", "There is no active offer for this emergency.");
+  if (!offers.some((o) => o.ambulanceId === driverId)) {
+    return fail("not_offered", "This request is not offered to your ambulance.");
+  }
 
   if (!live.rejectedBy.includes(driverId)) live.rejectedBy.push(driverId);
+  const remaining = offers.filter((o) => o.ambulanceId !== driverId);
   pushEvent(
     request,
     { action: "offer_rejected", actorRole: "driver", actorId: driverId, detail: `${driver.code} rejected` },
     now,
   );
-  pushNotification(driver, { tone: "info", title: "Request rejected", body: `${request.emergencyId} was offered to the next ambulance.` }, now);
+  pushNotification(driver, { tone: "info", title: "Request rejected", body: `${request.emergencyId} stays open for other available ambulances.` }, now);
   releaseOfferDriver(driver, request.id, now);
-  live.offer = null;
   live.offerEta = null;
+  if (remaining.length) {
+    setOffers(live, remaining);
+    recordUpdated(request, now);
+    return ok({ reassignedTo: remaining[0].code });
+  }
+  setOffers(live, []);
   live.status = "SEARCHING";
   const next = offerNext(store, request, now);
   return ok({ reassignedTo: next ? next.code : null });
@@ -503,18 +567,24 @@ export function setDriverAvailability(
   }
 
   if (!input.online) {
-    // Going offline releases a pending offer so the request can move on.
+    // Going offline withdraws this driver's pending offer so the request can move on.
     if (driver.activeRequestId) {
       const request = store.requests[driver.activeRequestId];
       const live = request?.live;
-      if (request && live && live.status === "OFFER_PENDING" && live.offer?.ambulanceId === driverId) {
+      if (request && live && live.status === "OFFER_PENDING" && liveOffers(live).some((o) => o.ambulanceId === driverId)) {
         if (!live.rejectedBy.includes(driverId)) live.rejectedBy.push(driverId);
         pushEvent(request, { action: "offer_withdrawn", actorRole: "driver", actorId: driverId, detail: `${driver.code} went offline` }, now);
-        live.offer = null;
-        live.offerEta = null;
-        live.status = "SEARCHING";
+        const remaining = liveOffers(live).filter((o) => o.ambulanceId !== driverId);
         driver.activeRequestId = null;
-        offerNext(store, request, now);
+        live.offerEta = null;
+        if (remaining.length) {
+          setOffers(live, remaining);
+          recordUpdated(request, now);
+        } else {
+          setOffers(live, []);
+          live.status = "SEARCHING";
+          offerNext(store, request, now);
+        }
       }
     }
     driver.online = false;
@@ -536,13 +606,10 @@ export function setDriverAvailability(
       .filter((r) => r.live && r.live.status === "SEARCHING" && !r.live.assignment)
       .sort((a, b) => a.createdAt - b.createdAt);
     for (const request of waiting) {
-      const chosen = offerNext(store, request, now);
-      if (chosen && chosen.id === driverId) {
+      offerNext(store, request, now);
+      if (pendingOfferFor(request.live, driverId)) {
         offeredRequestId = request.id;
         break;
-      }
-      if (chosen && chosen.id !== driverId && !request.live?.offer) {
-        // Another ambulance (closer) received the offer; continue to the next request.
       }
     }
   }
@@ -706,6 +773,7 @@ export function buildLiveDispatch(destination: LiveDestination, contactPhone: st
     status: "SEARCHING",
     destination,
     offer: null,
+    offers: [],
     rejectedBy: [],
     assignment: null,
     driverGps: null,

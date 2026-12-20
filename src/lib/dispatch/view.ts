@@ -74,7 +74,7 @@ function notificationCopy(event: LiveEvent, live: LiveDispatch, ambulanceCode: s
     case "request_created":
       return {
         title: "Emergency request submitted",
-        body: "Your request was recorded. Dispatch is offering it to the nearest suitable available ambulance.",
+        body: "Your request was recorded. Dispatch is offering it to nearby suitable available ambulances.",
         tone: "info",
         label: "Emergency request submitted.",
       };
@@ -144,7 +144,7 @@ function statusDetailFor(status: DispatchStatus, etaMinutes: number | null, dest
     case "SEARCHING":
       return "Dispatch is looking for an available ambulance for your request. Keep this page open.";
     case "OFFER_PENDING":
-      return "Your request is being offered to the nearest available ambulance. It moves to the next ambulance automatically if there is no response.";
+      return "Your request is being offered to available ambulances nearby. It moves to other ambulances automatically if there is no response.";
     case "REQUEST_ACCEPTED":
       return "An ambulance accepted your request and is preparing to start navigation to your location.";
     case "EN_ROUTE_TO_PATIENT":

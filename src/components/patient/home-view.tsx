@@ -62,6 +62,7 @@ const HELPLINES = [
 
 export function HomeView({
   onStartAssistant,
+  onFindAmbulance,
   location,
   locationBusy,
   locationMessage,
@@ -74,6 +75,7 @@ export function HomeView({
   hospitalCount,
 }: {
   onStartAssistant: () => void;
+  onFindAmbulance: () => void;
   location: SharedLocation | null;
   locationBusy: boolean;
   locationMessage: string | null;
@@ -238,6 +240,22 @@ export function HomeView({
                 <p className="text-[11.5px] leading-relaxed text-slate-400">
                   Share your location when you start the emergency chat. It is used only for this
                   emergency request and is not shown publicly.
+                </p>
+              )}
+              {location && (
+                <button
+                  type="button"
+                  onClick={onFindAmbulance}
+                  className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,#e11d48,#be123c)] px-4 text-[13px] font-bold uppercase tracking-[0.05em] text-white shadow-[0_14px_30px_-14px_rgba(225,29,72,0.95)] transition-all hover:brightness-110 active:scale-[0.99]"
+                >
+                  <Siren className="size-4" /> Find Ambulance
+                  <ArrowRight className="size-4" />
+                </button>
+              )}
+              {location && (
+                <p className="text-center text-[10px] leading-snug text-slate-500">
+                  Find Ambulance opens the assistant with your location filled in. You can confirm
+                  the emergency summary and send the request from there.
                 </p>
               )}
               <button

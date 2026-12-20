@@ -46,7 +46,7 @@ export const DRIVER_STATUS_LABEL: Record<DriverStatus, string> = {
 
 export const DISPATCH_STATUS_LABEL: Record<DispatchStatus, string> = {
   SEARCHING: "Searching for an available ambulance",
-  OFFER_PENDING: "Offering the request to the nearest ambulance",
+  OFFER_PENDING: "Offering the request to nearby ambulances",
   REQUEST_ACCEPTED: "Ambulance accepted the request",
   EN_ROUTE_TO_PATIENT: "Ambulance en route to patient",
   ARRIVED_AT_PATIENT: "Ambulance arrived at patient",
@@ -154,7 +154,10 @@ export type LiveOffer = {
 export type LiveDispatch = {
   status: DispatchStatus;
   destination: LiveDestination;
+  /** Legacy mirror of the first entry in `offers`. Use `offers` for the full fan-out. */
   offer: LiveOffer | null;
+  /** All currently open offers (one per notified available driver). First to accept wins. */
+  offers?: LiveOffer[];
   rejectedBy: string[];
   assignment: LiveAssignment | null;
   /** Real position reported by the assigned driver's device. Never synthetic. */

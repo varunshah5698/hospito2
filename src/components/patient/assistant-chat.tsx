@@ -279,6 +279,55 @@ export function AssistantChat({
           </div>
         )}
 
+        {/* Location shared before the summary is ready: offer to find an ambulance now */}
+        {!state.summary && !locked && location && (
+          <div className="space-y-2 sm:pl-9">
+            <div className="rounded-xl border border-[#1c3a63]/70 bg-[#081a33]/80 p-3">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-blue-500/15 text-blue-300">
+                  <MapPin className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-slate-400">
+                    Patient location
+                  </p>
+                  <p className="truncate text-[12.5px] font-medium text-slate-100">
+                    {location.label}
+                  </p>
+                  <p className="text-[10.5px] text-slate-400">
+                    {accuracyLabel(location.accuracyM)}
+                    {location.address ? ` · ${location.address}` : ""}
+                  </p>
+                </div>
+              </div>
+              {requestError && (
+                <p role="alert" className="mt-2 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-[11.5px] text-rose-200">
+                  {requestError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={onRequestAmbulance}
+                disabled={requestPhase === "submitting"}
+                className="mt-2.5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,#e11d48,#be123c)] px-5 text-[13px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_14px_32px_-14px_rgba(225,29,72,0.95)] transition-all hover:brightness-110 disabled:cursor-wait disabled:opacity-70"
+              >
+                {requestPhase === "submitting" ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" /> Finding ambulance…
+                  </>
+                ) : (
+                  <>
+                    <Siren className="size-4" /> Find Ambulance
+                  </>
+                )}
+              </button>
+              <p className="mt-1.5 text-center text-[10px] text-slate-500">
+                Skips remaining questions and sends the request with what is known so far.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Summary + confirmation */}
         {showSummary && state.summary && (
           <div className="space-y-3 pl-0 sm:pl-9">
@@ -361,6 +410,35 @@ export function AssistantChat({
               )}
             </div>
 
+            {requestError && (
+              <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-[11.5px] text-rose-200">
+                {requestError}
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={onRequestAmbulance}
+              disabled={requestPhase === "submitting" || !location}
+              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,#e11d48,#be123c)] px-5 text-[13px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_14px_32px_-14px_rgba(225,29,72,0.95)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {requestPhase === "submitting" ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" /> Finding ambulance…
+                </>
+              ) : (
+                <>
+                  <Siren className="size-4" /> Find Ambulance
+                </>
+              )}
+            </button>
+            {!location && (
+              <p className="text-center text-[10.5px] text-amber-200/90">
+                Share your location above first. The Find Ambulance button appears after your
+                location is set.
+              </p>
+            )}
+
             {/* Preferred hospital + callback number (optional) */}
             <div className="rounded-xl border border-[#1c3a63]/70 bg-[#081a33]/80 p-3">
               <label htmlFor="preferred-hospital" className="text-[10px] font-semibold uppercase tracking-[0.07em] text-slate-400">
@@ -403,33 +481,6 @@ export function AssistantChat({
               </p>
             </div>
 
-            {requestError && (
-              <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-[11.5px] text-rose-200">
-                {requestError}
-              </p>
-            )}
-
-            <button
-              type="button"
-              onClick={onRequestAmbulance}
-              disabled={requestPhase === "submitting"}
-              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,#e11d48,#be123c)] px-5 text-[13px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_14px_32px_-14px_rgba(225,29,72,0.95)] transition-all hover:brightness-110 disabled:cursor-wait disabled:opacity-70"
-            >
-              {requestPhase === "submitting" ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" /> Submitting request…
-                </>
-              ) : (
-                <>
-                  <Siren className="size-4" /> Request Ambulance
-                </>
-              )}
-            </button>
-            {!location && (
-              <p className="text-center text-[10.5px] text-amber-200/90">
-                Tip: share your location above so the simulated ambulance can find you.
-              </p>
-            )}
             <p className="text-[10px] leading-relaxed text-slate-500">
               This demo uses a simulated dispatch service. No real ambulance is sent. For a real
               emergency, call <a className="font-semibold text-rose-300 underline" href="tel:112">112</a> or{" "}

@@ -314,6 +314,45 @@ export function TrackingView({ view }: { view: PatientRequestView }) {
         </div>
       </Panel>
 
+      {/* Ambulance accepted notification */}
+      {amb && !view.status.startsWith("HANDED") && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={cn(
+            "flex items-start gap-3 rounded-xl border px-4 py-3",
+            view.status === "ASSIGNED"
+              ? "border-emerald-400/40 bg-emerald-500/10"
+              : "border-blue-400/30 bg-blue-500/[0.07]",
+          )}
+        >
+          <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-emerald-500/20 text-emerald-300">
+            <CheckCircle2 className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[12.5px] font-semibold text-white">
+              {view.status === "ASSIGNED"
+                ? `Ambulance ${amb.code} accepted your request`
+                : view.status === "EN_ROUTE_TO_SCENE"
+                  ? `Ambulance ${amb.code} is on the way to you`
+                  : view.status === "EN_ROUTE_TO_HOSPITAL"
+                    ? `Ambulance ${amb.code} is taking you to ${hospital?.name ?? "the hospital"}`
+                    : `Ambulance ${amb.code} is assigned to your request`}
+            </p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-300">
+              {amb.etaMinutes !== null
+                ? `Expected time: about ${amb.etaMinutes} min${amb.etaAt ? ` (around ${formatTimeIST(amb.etaAt)} IST)` : ""}.`
+                : view.status === "ASSIGNED"
+                  ? "The driver is preparing to start navigation. The route and expected time appear on the map as soon as the driver calculates the route."
+                  : "Waiting for the driver's route and expected time."}{" "}
+              {view.route.geometry.length > 1
+                ? `Driver route is shown on the map (${view.route.provider === "tomtom" ? "traffic-aware" : "road route"}).`
+                : ""}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Ambulance + ETA */}
       <AmbulanceCard view={view} />
 

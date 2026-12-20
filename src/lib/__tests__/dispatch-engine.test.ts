@@ -114,40 +114,52 @@ describe("dispatch offers", () => {
     expect(driverState.trip).toBeNull();
   });
 
-  it("expires an unanswered offer after 15 seconds and offers the next ambulance", () => {
+  it("offers all available online ambulances at once and reports searching when nobody is available", () => {
     const store = makeStore();
     goOnline(store, "amb-02");
     goOnline(store, "amb-01");
     const request = createRequest(store);
+    expect(request.live?.status).toBe("OFFER_PENDING");
+    const offeredIds = (request.live?.offers ?? []).map((o) => o.ambulanceId).sort();
+    expect(offeredIds).toEqual(["amb-01", "amb-02"]);
     expect(request.live?.offer?.ambulanceId).toBe("amb-02");
+    const stateFor1 = buildDriverState(store, store.drivers["amb-01"], T0 + 1000);
+    expect(stateFor1.offer?.requestId).toBe(request.id);
 
     // Before the deadline nothing changes.
     expireOffers(store, T0 + OFFER_TTL_MS - 1);
-    expect(request.live?.offer?.ambulanceId).toBe("amb-02");
+    expect(request.live?.offers?.length).toBe(2);
 
+    // After the deadline every non-responder is excluded and the request waits again.
     expireOffers(store, T0 + OFFER_TTL_MS + 1);
-    expect(request.live?.rejectedBy).toContain("amb-02");
-    expect(request.live?.status).toBe("OFFER_PENDING");
-    expect(request.live?.offer?.ambulanceId).toBe("amb-01");
-    expect(store.drivers["amb-02"].status).toBe("AVAILABLE");
-    expect(store.drivers["amb-02"].activeRequestId).toBeNull();
+    expect(request.live?.rejectedBy).toEqual(expect.arrayContaining(["amb-01", "amb-02"]));
+    expect(request.live?.status).toBe("SEARCHING");
+    expect(request.live?.offer).toBeNull();
+    expect(request.live?.offers).toEqual([]);
+    for (const id of ["amb-01", "amb-02"]) {
+      expect(store.drivers[id].status).toBe("AVAILABLE");
+      expect(store.drivers[id].activeRequestId).toBeNull();
+    }
     expect(request.live?.assignment).toBeNull();
 
-    // A late acceptance from the expired driver is rejected.
+    // A late acceptance from an expired driver is rejected.
     const late = acceptOffer(store, "amb-02", request.id, T0 + OFFER_TTL_MS + 2);
     expect(late.ok).toBe(false);
   });
 
-  it("reassigns on rejection, never re-offers the same ambulance, and reports searching when no one is left", () => {
+  it("keeps the offer alive for other drivers on rejection, never re-offers the same ambulance, and picks up a newly online driver", () => {
     const store = makeStore();
     goOnline(store, "amb-02");
     goOnline(store, "amb-01");
     const request = createRequest(store);
-    expect(request.live?.offer?.ambulanceId).toBe("amb-02");
+    expect((request.live?.offers ?? []).length).toBe(2);
 
+    // One driver rejects: the other driver still holds the offer.
     const rejected = rejectOffer(store, "amb-02", request.id, T0 + 1000);
     expect(rejected.ok).toBe(true);
+    expect(request.live?.status).toBe("OFFER_PENDING");
     expect(request.live?.offer?.ambulanceId).toBe("amb-01");
+    expect((request.live?.offers ?? []).map((o) => o.ambulanceId)).toEqual(["amb-01"]);
 
     const rejectedAgain = rejectOffer(store, "amb-01", request.id, T0 + 2000);
     expect(rejectedAgain.ok).toBe(true);
