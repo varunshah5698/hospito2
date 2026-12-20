@@ -20,7 +20,7 @@ import {
 } from "@/lib/patient/assistant";
 import type { AssistantState, ConversationLanguage } from "@/lib/patient/types";
 import { accuracyLabel, formatClockLocal } from "@/lib/patient/format";
-import { MUMBAI_LANDMARKS, type SharedLocation } from "@/lib/patient/client";
+import { MUMBAI_LANDMARKS, type HospitalOption, type SharedLocation } from "@/lib/patient/client";
 import { EmergencySummaryCard } from "./emergency-summary-card";
 
 const STARTERS = [
@@ -46,6 +46,12 @@ export function AssistantChat({
   locked,
   thinking,
   aiMode,
+  contactPhone,
+  onChangeContactPhone,
+  hospitals,
+  hospitalId,
+  onChangeHospitalId,
+  hospitalLoading,
 }: {
   state: AssistantState;
   location: SharedLocation | null;
@@ -60,6 +66,12 @@ export function AssistantChat({
   locked: boolean;
   thinking: boolean;
   aiMode: "ai" | "rules" | "unknown";
+  contactPhone: string;
+  onChangeContactPhone: (value: string) => void;
+  hospitals: HospitalOption[];
+  hospitalId: string;
+  onChangeHospitalId: (value: string) => void;
+  hospitalLoading: boolean;
 }) {
   const [draft, setDraft] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -347,6 +359,48 @@ export function AssistantChat({
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Preferred hospital + callback number (optional) */}
+            <div className="rounded-xl border border-[#1c3a63]/70 bg-[#081a33]/80 p-3">
+              <label htmlFor="preferred-hospital" className="text-[10px] font-semibold uppercase tracking-[0.07em] text-slate-400">
+                Preferred hospital (optional)
+              </label>
+              <select
+                id="preferred-hospital"
+                value={hospitalId}
+                onChange={(e) => onChangeHospitalId(e.target.value)}
+                className="mt-1 h-10 w-full rounded-lg border border-white/10 bg-[#0a1c38] px-2.5 text-[11.5px] text-slate-200 outline-none focus:border-blue-400/60"
+              >
+                <option value="">
+                  {hospitalLoading ? "Loading hospitals…" : "Nearest ready hospital (automatic)"}
+                </option>
+                {hospitals.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name} · {h.area}
+                    {h.distanceKm !== null ? ` · ${h.distanceKm} km` : ""} · {h.readinessLabel}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-[10px] leading-snug text-slate-500">
+                If you choose a hospital, the driver is sent there and it is recorded as your requested destination. Leave blank to let dispatch pick the nearest ready hospital.
+              </p>
+              <label htmlFor="contact-phone" className="mt-3 block text-[10px] font-semibold uppercase tracking-[0.07em] text-slate-400">
+                Callback number for the driver (optional)
+              </label>
+              <input
+                id="contact-phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={contactPhone}
+                onChange={(e) => onChangeContactPhone(e.target.value.replace(/[^+\d\s-]/g, "").slice(0, 20))}
+                placeholder="e.g. +91 98xxxxxx"
+                className="mt-1 h-10 w-full rounded-lg border border-white/10 bg-[#0a1c38] px-2.5 text-[11.5px] text-slate-200 placeholder:text-slate-500 outline-none focus:border-blue-400/60"
+              />
+              <p className="mt-1.5 text-[10px] leading-snug text-slate-500">
+                Shared only with the assigned driver so they can call you. Leave blank to keep it private.
+              </p>
             </div>
 
             {requestError && (

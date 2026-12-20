@@ -1,5 +1,16 @@
 # Hospito prototype changes
 
+## Ambulance driver portal and live patient synchronisation
+
+- Added `/driver`: demo driver sign-in, profile/registration/capabilities, equipment checklist, online/offline toggle, notifications, completed trip history and large mobile-first emergency controls.
+- Emergency requests are now real shared records in `src/lib/dispatch/` (patient page and driver portal read the same record; the old time-based dispatch view remains only as a fallback for legacy records). A request is offered to the nearest suitable available online ambulance for 15 seconds; expiry or rejection is recorded and the request moves automatically to the next ambulance. Duplicate assignment is rejected on the server.
+- Backend-validated transitions: REQUEST_ACCEPTED, EN_ROUTE_TO_PATIENT, ARRIVED_AT_PATIENT, PATIENT_PICKED_UP, EN_ROUTE_TO_HOSPITAL, ARRIVED_AT_HOSPITAL, TRIP_COMPLETED. Each writes a timestamp, the driver ID and a shared event.
+- Live device GPS (about every 4 s) is relayed into the shared record; the patient page shows the same position, route geometry and ETA. No coordinates are shown before a real fix. Simulated test GPS is available and clearly labelled on both pages.
+- Driving route comes from `/api/route` (TomTom Routing API when TOMTOM_API_KEY is set, OSRM fallback labelled not traffic-aware), with alternatives, traffic-flow overlay tiles and route-deviation recalculation. No TomTom Maps SDK key exists in this repo, so the map renders with MapLibre and TomTom routing/traffic services when configured.
+- Patient page additions: optional preferred hospital and callback number. Destination issues from the driver are recorded for dispatcher review and never silently overwrite the patient's chosen hospital.
+- Not implemented here: native Android background GPS service (web page only), real hospital receipt or external dispatcher notification delivery, real device/network recovery testing.
+- Verified with `npx tsc --noEmit`, `npm run lint`, `npm run build`, `src/lib/__tests__/dispatch-engine.test.ts` (10 tests) and `node scripts/simulate-driver-trip.mjs` against the dev server (offer expiry, reassignment, rejection, accept, GPS/route/status sync, completion).
+
 ## Behaviour
 
 - Matching checks active stored hazard circles against routed geometry. Impassable intersections are excluded. Missing geometry cannot clear an impassable hazard. Moderate and high delays remain prototype allowances.

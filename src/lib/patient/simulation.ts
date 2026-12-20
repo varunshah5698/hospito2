@@ -53,6 +53,7 @@ export const STAGE_ORDER: TrackingStageKey[] = [
   "arriving",
   "picked_up",
   "en_route_hospital",
+  "arrived_hospital",
   "handed_over",
 ];
 
@@ -64,6 +65,7 @@ export const STAGE_LABEL: Record<TrackingStageKey, string> = {
   arriving: "Ambulance arriving",
   picked_up: "Patient picked up",
   en_route_hospital: "En route to hospital",
+  arrived_hospital: "Arrived at hospital",
   handed_over: "Patient handed over",
 };
 
@@ -75,6 +77,7 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   ARRIVING: "Ambulance arriving",
   PATIENT_PICKED_UP: "Patient picked up",
   EN_ROUTE_TO_HOSPITAL: "En route to hospital",
+  ARRIVED_AT_HOSPITAL: "Ambulance arrived at hospital",
   HANDED_OVER: "Patient handed over",
   AMBULANCE_UNAVAILABLE: "Ambulance unavailable",
 };
@@ -298,6 +301,8 @@ function stageForStatus(status: RequestStatus): TrackingStageKey {
       return "picked_up";
     case "EN_ROUTE_TO_HOSPITAL":
       return "en_route_hospital";
+    case "ARRIVED_AT_HOSPITAL":
+      return "arrived_hospital";
     case "HANDED_OVER":
       return "handed_over";
     default:

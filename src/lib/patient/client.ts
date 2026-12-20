@@ -13,6 +13,16 @@ export type SharedLocation = {
   sharedAt: number;
 };
 
+export type HospitalOption = {
+  id: string;
+  name: string;
+  area: string;
+  address: string;
+  categoryLabel: string;
+  readinessLabel: string;
+  distanceKm: number | null;
+};
+
 export const MUMBAI_LANDMARKS: Array<{ label: string; lat: number; lon: number }> = [
   { label: "Kurla", lat: 19.0726, lon: 72.8845 },
   { label: "Andheri East", lat: 19.1136, lon: 72.8697 },

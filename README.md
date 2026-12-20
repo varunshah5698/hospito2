@@ -161,6 +161,91 @@ their own role, and no role is trusted from the client.
 
 ---
 
+## Ambulance driver portal (`/driver`)
+
+The driver portal is the other half of the patient emergency flow. Both pages read
+and write the **same emergency record** in the shared dispatch store
+(`src/lib/dispatch/`), so patient tracking and driver actions always agree.
+
+What it does:
+
+- **Demo driver sign-in** from the 18 fleet profiles (`MH-01` … `MH-18`) with
+  profile, registration, ambulance type, medical capabilities, equipment
+  checklist, notifications and completed-trip history.
+- **Online / offline toggle.** Only online and available ambulances receive
+  offers. A driver with an active emergency cannot go offline or take another
+  request.
+- **Real-time offers.** A patient request is offered to the nearest suitable
+  available online ambulance for **15 seconds**. The offer shows emergency ID,
+  exact patient-selected pickup address + coordinates, category, distance,
+  pickup ETA (TomTom traffic-aware when `TOMTOM_API_KEY` is set, otherwise OSRM
+  labelled as not traffic-aware) and the patient's preferred hospital. Accept or
+  reject; expiry or rejection records the event and automatically offers the
+  next suitable ambulance. An accepted assignment cannot be duplicated.
+- **Pickup and hospital navigation.** MapLibre map with the driver position,
+  patient pickup marker, hospital marker, road route, alternatives, ETA,
+  remaining distance, traffic-flow overlay (TomTom tiles when configured) and
+  route-deviation alerts with automatic recalculation. Voice guidance uses the
+  device speech engine. Full patient details appear only after acceptance.
+- **Live device GPS.** `watchPosition` sends latitude, longitude, speed, heading,
+  accuracy and timestamp about every 4 seconds to
+  `POST /api/driver/[id]/location`; the server relays it into the shared
+  emergency record so the patient map, driver map and dispatcher data read the
+  same position. No coordinates are invented: before the first fix the patient
+  page says a fix is pending, and stale GPS is flagged.
+- **Labelled simulated test GPS.** For testing without a real device, the portal
+  can move a clearly marked `simulated_test` position along the route. Both
+  pages label it as simulated test data.
+- **Validated status transitions.** `REQUEST_ACCEPTED → EN_ROUTE_TO_PATIENT →
+  ARRIVED_AT_PATIENT → PATIENT_PICKED_UP → EN_ROUTE_TO_HOSPITAL →
+  ARRIVED_AT_HOSPITAL → TRIP_COMPLETED`. Every transition is checked on the
+  server, writes a timestamp and the responsible driver ID, and updates the
+  patient view immediately.
+- **Hospital destination.** Shown from the shared record with the patient's
+  chosen hospital, address, readiness, receiving status, ICU/bed counts from
+  the public snapshot and pre-alert status. The destination cannot be changed
+  silently; the driver reports destination issues to the dispatcher.
+- **Reports and help.** Contact dispatcher, report road blockage, report
+  incident, destination issue, call patient (if a callback number was shared),
+  call 108/112, equipment checklist.
+
+Driver API routes:
+
+```
+GET  /api/driver/roster
+GET  /api/driver/[id]/state
+POST /api/driver/[id]/availability   { online }
+POST /api/driver/[id]/offer          { requestId, action: accept|reject }
+POST /api/driver/[id]/action         { requestId, action }
+POST /api/driver/[id]/location       { lat, lon, speedKmh, heading, accuracyM, source, requestId }
+POST /api/driver/[id]/route          { requestId, leg, geometry, distanceM, durationS, provider, trafficAware }
+POST /api/driver/[id]/report         { requestId, kind, text }
+POST /api/driver/[id]/checklist      { itemId, present }
+POST /api/route                      { from, to, alternatives }  (TomTom, OSRM fallback)
+GET  /api/patient/hospitals?lat=&lon=   (patient preferred-hospital list)
+```
+
+#### Simulated end-to-end trip test
+
+With the dev server running:
+
+```bash
+node scripts/simulate-driver-trip.mjs http://127.0.0.1:3000
+```
+
+It signs drivers in (online), creates a patient request, waits out the 15-second
+offer expiry, checks reassignment and rejection, accepts as the next driver,
+posts routes and clearly labelled simulated GPS, and checks the patient view at
+every step through trip completion.
+
+Limitations: this environment has no background Android GPS service (the portal
+runs as a web page; a native wrapper is needed for background tracking), no
+real dispatcher console for report review (reports are recorded on the shared
+record), and hospital contact/facility detail beyond the public snapshot is not
+published. Driver and fleet data are demonstration values.
+
+---
+
 ## The matching engine
 
 `hospitalReadiness()` and `matching.candidates()` in Convex, plus

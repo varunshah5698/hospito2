@@ -1,3 +1,5 @@
+import type { LiveDispatch } from "@/lib/dispatch/types";
+
 /**
  * Patient portal domain types.
  *
@@ -104,6 +106,7 @@ export type RequestStatus =
   | "ARRIVING"
   | "PATIENT_PICKED_UP"
   | "EN_ROUTE_TO_HOSPITAL"
+  | "ARRIVED_AT_HOSPITAL"
   | "HANDED_OVER"
   | "AMBULANCE_UNAVAILABLE";
 
@@ -115,6 +118,7 @@ export type TrackingStageKey =
   | "arriving"
   | "picked_up"
   | "en_route_hospital"
+  | "arrived_hospital"
   | "handed_over";
 
 export type HospitalCandidate = {
@@ -172,6 +176,10 @@ export type EmergencyRequestRecord = {
   location: PatientLocation;
   conversation: { lang: ConversationLanguage; messages: ChatMessage[] };
   dispatch: DispatchPlan;
+  /** Optional callback number shared by the patient for the assigned driver. */
+  contactPhone?: string | null;
+  /** Shared live dispatch state (offers, acceptance, GPS, route). */
+  live?: LiveDispatch;
 };
 
 export type TimelineEntry = {
@@ -200,13 +208,17 @@ export type TrackedAmbulance = {
   status: string;
   statusLabel: string;
   crew: string;
-  lat: number;
-  lon: number;
+  /** Real position from the assigned driver's device; null when no fix exists yet. */
+  lat: number | null;
+  lon: number | null;
   heading: number;
   etaMinutes: number | null;
   etaAt: number | null;
   lastUpdateAt: number;
-  source: "simulated";
+  source: "live_gps" | "simulated_test" | "no_gps" | "simulated";
+  gpsSource?: "device" | "simulated_test" | null;
+  gpsAccuracyM?: number | null;
+  positionAvailable?: boolean;
 };
 
 export type TrackedHospital = {

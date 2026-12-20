@@ -96,6 +96,7 @@ export function PatientShell({
     { key: "hospitals", label: "Hospitals", icon: Building2, href: "/public" },
     { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, href: "/public" },
     { key: "about", label: "About Network", icon: Info, href: "/" },
+    { key: "driver", label: "Driver Portal", icon: Ambulance, href: "/driver" },
   ];
 
   return (

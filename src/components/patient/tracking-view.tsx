@@ -10,6 +10,7 @@ import {
   Clock,
   Cross,
   Info,
+  Loader2,
   MapPin,
   PhoneCall,
   Radio,
@@ -40,6 +41,7 @@ const STAGE_SHORT: Record<TrackingStageKey, string> = {
   arriving: "Arriving",
   picked_up: "Picked up",
   en_route_hospital: "To hospital",
+  arrived_hospital: "At hospital",
   handed_over: "Handed over",
 };
 
@@ -51,6 +53,7 @@ const STAGE_ICON: Record<TrackingStageKey, typeof Check> = {
   arriving: MapPin,
   picked_up: Ambulance,
   en_route_hospital: Building2,
+  arrived_hospital: Building2,
   handed_over: Cross,
 };
 
@@ -125,13 +128,42 @@ function StageTracker({ activeStage }: { activeStage: TrackingStageKey }) {
 function AmbulanceCard({ view }: { view: PatientRequestView }) {
   const amb = view.ambulance;
   if (!amb) {
+    const searching = view.status === "RECEIVED" || view.status === "ASSIGNING";
+    if (searching) {
+      return (
+        <div className="rounded-xl border border-blue-400/35 bg-blue-500/10 p-4">
+          <p className="flex items-center gap-2 text-[13px] font-semibold text-blue-100">
+            <Loader2 className="size-4 animate-spin" /> Finding an available ambulance
+          </p>
+          <p className="mt-1.5 text-[11.5px] leading-relaxed text-blue-100/85">
+            Your request is open. It is offered to the nearest suitable available ambulance on the
+            driver portal for 15 seconds. If the driver rejects or does not respond, the request
+            moves automatically to the next available ambulance. Keep this page open.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href="tel:108"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-500 px-3.5 text-[12px] font-semibold text-white hover:bg-rose-400"
+            >
+              <PhoneCall className="size-3.5" /> Call 108 (ambulance)
+            </a>
+            <a
+              href="tel:112"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3.5 text-[12px] font-semibold text-rose-100 hover:bg-rose-500/25"
+            >
+              <PhoneCall className="size-3.5" /> Call 112
+            </a>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="rounded-xl border border-rose-400/35 bg-rose-500/10 p-4">
         <p className="flex items-center gap-2 text-[13px] font-semibold text-rose-200">
-          <AlertTriangle className="size-4" /> Ambulance unavailable in simulation
+          <AlertTriangle className="size-4" /> Ambulance unavailable
         </p>
         <p className="mt-1.5 text-[11.5px] leading-relaxed text-rose-100/85">
-          No simulated ambulance could be assigned. This demo cannot dispatch a real vehicle.
+          No ambulance could be assigned. This demo cannot dispatch a real vehicle.
           Alternative assistance: call the ambulance helpline 108 or the national emergency number
           112 now, or ask someone nearby for help.
         </p>
@@ -175,15 +207,22 @@ function AmbulanceCard({ view }: { view: PatientRequestView }) {
             Ambulance {amb.code}
           </p>
           <p className="truncate text-[10.5px] text-slate-400">
-            Reg. {amb.registration} <span className="text-amber-300/90">(simulated)</span> · {amb.categoryLabel}
+            Reg. {amb.registration} <span className="text-slate-500">(demo profile)</span> · {amb.categoryLabel}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-200">
               <span className="size-1.5 rounded-full bg-blue-400" />
               {amb.statusLabel}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.05em] text-amber-300">
-              Simulated GPS
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.05em]",
+                amb.source === "live_gps" && "border-emerald-400/30 bg-emerald-500/10 text-emerald-300",
+                amb.source === "simulated_test" && "border-amber-400/30 bg-amber-400/10 text-amber-300",
+                (amb.source === "no_gps" || amb.source === "simulated") && "border-white/10 bg-white/[0.04] text-slate-300",
+              )}
+            >
+              {amb.source === "live_gps" ? "Live device GPS" : amb.source === "simulated_test" ? "Simulated test GPS" : "No GPS fix yet"}
             </span>
           </div>
         </div>
@@ -282,17 +321,22 @@ export function TrackingView({ view }: { view: PatientRequestView }) {
       <div className="space-y-2">
         <TrackingMap
           patient={{ lat: view.location.lat, lon: view.location.lon }}
-          ambulance={amb ? { lat: amb.lat, lon: amb.lon } : null}
+          ambulance={amb && amb.lat !== null && amb.lon !== null ? { lat: amb.lat, lon: amb.lon } : null}
           hospital={hospital ? { lat: hospital.lat, lon: hospital.lon } : null}
           route={mapRoute}
-          simulated
+          simulated={amb?.source === "simulated_test"}
           focus={focus}
           className="h-[280px] w-full sm:h-[330px]"
         />
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <p className="text-[10px] text-slate-500">
-            Ambulance position updates every few seconds along the route. Movement is simulated, not
-            live GPS.
+            {!amb
+              ? "No ambulance is assigned yet."
+              : amb.source === "no_gps"
+                ? "Waiting for the first GPS fix from the assigned driver. No position is invented."
+                : amb.source === "simulated_test"
+                  ? "Ambulance position is a clearly labelled simulated test position from the driver portal."
+                  : "Ambulance position is the real device GPS of the assigned driver, updated every few seconds."}
           </p>
           <div className="flex gap-2">
             <button

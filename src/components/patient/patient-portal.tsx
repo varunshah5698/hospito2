@@ -27,6 +27,7 @@ import {
   resolveLocationLabel,
   saveConversation,
   setActiveRequestId,
+  type HospitalOption,
   type SharedLocation,
 } from "@/lib/patient/client";
 
@@ -49,6 +50,9 @@ export function PatientPortal({
   const [previousLoading, setPreviousLoading] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [aiMode, setAiMode] = useState<"ai" | "rules" | "unknown">("unknown");
+  const [contactPhone, setContactPhone] = useState("");
+  const [hospitalId, setHospitalId] = useState("");
+  const [hospitals, setHospitals] = useState<HospitalOption[]>([]);
 
   const clientRef = useRef<string>("");
   const lastNotificationRef = useRef<string | null>(null);
@@ -119,6 +123,27 @@ export function PatientPortal({
   useEffect(() => {
     saveConversation(view ? null : assistant);
   }, [assistant, view]);
+
+  // Load nearby ready hospitals for the optional preferred-destination picker.
+  const locationLat = location?.lat ?? null;
+  const locationLon = location?.lon ?? null;
+  useEffect(() => {
+    if (locationLat === null || locationLon === null) return;
+    let cancelled = false;
+    fetch(`/api/patient/hospitals?lat=${locationLat}&lon=${locationLon}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { hospitals: [] }))
+      .then((json: { hospitals?: HospitalOption[] }) => {
+        if (cancelled) return;
+        setHospitals(json.hospitals ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setHospitals([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [locationLat, locationLon]);
+  const hospitalLoading = location !== null && hospitals.length === 0;
 
   // Poll the active request for live status, position, destination and timeline.
   const viewId = view?.id ?? null;
@@ -275,6 +300,8 @@ export function PatientPortal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           clientId: clientRef.current,
+          contactPhone: contactPhone.trim() ? contactPhone.trim() : null,
+          preferredHospitalId: hospitalId || null,
           summary,
           location: {
             label: location.label,
@@ -316,7 +343,7 @@ export function PatientPortal({
       setView(created);
       void refreshPrevious();
       toast.success(`Request recorded · ${created.emergencyId}`, {
-        description: "Simulated dispatch started. Live updates appear in the tracking panel.",
+        description: "Dispatch started. Live updates appear in the tracking panel.",
       });
     } catch (err) {
       setRequestPhase("error");
@@ -326,7 +353,7 @@ export function PatientPortal({
           : "Could not submit the request. Try again, or call 108 / 112 now.",
       );
     }
-  }, [assistant, location, view, requestPhase, refreshPrevious]);
+  }, [assistant, location, view, requestPhase, refreshPrevious, contactPhone, hospitalId]);
 
   const startNew = useCallback(() => {
     setView(null);
@@ -338,6 +365,8 @@ export function PatientPortal({
     setRequestPhase("idle");
     setRequestError(null);
     setLocationMessage(null);
+    setContactPhone("");
+    setHospitalId("");
     setChatOpen(true);
     void refreshPrevious();
   }, [assistant.lang, refreshPrevious]);
@@ -374,7 +403,7 @@ export function PatientPortal({
               </h1>
               <p className="mt-1.5 text-[11.5px] text-slate-400">
                 {view.statusLabel} · requested {new Date(view.createdAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false })} IST ·{" "}
-                <span className="text-amber-300/90">simulated dispatch — no real ambulance is sent</span>
+                <span className="text-amber-300/90">demo dispatch via driver portal — no real ambulance is sent</span>
               </p>
             </div>
           </div>
@@ -424,6 +453,12 @@ export function PatientPortal({
                 locked={locked}
                 thinking={thinking}
                 aiMode={aiMode}
+                contactPhone={contactPhone}
+                onChangeContactPhone={setContactPhone}
+                hospitals={hospitals}
+                hospitalId={hospitalId}
+                onChangeHospitalId={setHospitalId}
+                hospitalLoading={hospitalLoading}
               />
             </div>
             <div className="order-1 min-w-0 xl:order-2">
@@ -454,6 +489,12 @@ export function PatientPortal({
             locked={false}
             thinking={thinking}
             aiMode={aiMode}
+            contactPhone={contactPhone}
+            onChangeContactPhone={setContactPhone}
+            hospitals={hospitals}
+            hospitalId={hospitalId}
+            onChangeHospitalId={setHospitalId}
+            hospitalLoading={hospitalLoading}
           />
         </main>
       ) : (

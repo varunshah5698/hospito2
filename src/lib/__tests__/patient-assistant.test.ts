@@ -11,6 +11,7 @@ import {
 } from "@/lib/patient/assistant";
 import {
   SIM_MINUTE_MS,
+  STAGE_ORDER,
   activeStageIndex,
   buildDispatchPlan,
   computeRequestView,
@@ -181,7 +182,7 @@ describe("patient dispatch simulation", () => {
     expect(at(9).status).toBe("EN_ROUTE_TO_HOSPITAL");
     const done = at(21);
     expect(done.status).toBe("HANDED_OVER");
-    expect(activeStageIndex(done.activeStage)).toBe(7);
+    expect(activeStageIndex(done.activeStage)).toBe(STAGE_ORDER.length - 1);
 
     // Ambulance position changes over time (not a static marker).
     const a = at(2).ambulancePosition;
