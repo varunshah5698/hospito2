@@ -23,6 +23,7 @@ This matters more than any feature, so it is stated first and shown on every scr
 | Arterial corridors (WEH, EEH, LBS, JVLR, Sion-Panvel, SCLR, Andheri-Kurla) | **REAL** | OpenStreetMap |
 | Road routing and ETAs | **REAL** | OSRM public server; Valhalla public server as keyless fallback (road network, **not** traffic-aware) |
 | Ambulance scene ETAs | **REAL when configured** | One matrix call from available ambulances to the incident: TomTom/Mapbox live traffic, else OSRM/Valhalla road network + stated peak/weather allowance |
+| Public 3D navigation map | **REAL routes, simulated endpoints** | `/api/public/routes`: road geometry + factor-aware ETA from the configured routing providers; the case/ambulance endpoints are the dashboard's simulated snapshot positions |
 | Address search | **REAL** | TomTom Geocoding + Places when configured, Nominatim fallback |
 | Basemap tiles | **REAL** | OpenFreeMap (OpenStreetMap data) |
 | Hospital capacity, beds, specialists, equipment | **SIMULATED** | Deterministic seed, labelled `simulated` |

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildIncidentRoutes,
   buildPublicDashboard,
   classifyHospitalCategory,
   deriveHospitalStatus,
+  selectRouteTargets,
   type DashboardSnapshot,
 } from "@/lib/public-dashboard";
 
@@ -328,12 +328,72 @@ describe("public dashboard data layer", () => {
     expect(data.emergencies[0].hospitalId).toBe("h1");
     expect(data.emergencies[1].hospitalId).toBeNull();
 
-    const routes = buildIncidentRoutes(data.emergencies, data.ambulances, data.hospitals);
+    const routes = selectRouteTargets(data.emergencies, data.ambulances, data.hospitals);
     expect(routes).toHaveLength(1);
     expect(routes[0].kind).toBe("to_hospital");
-    expect(routes[0].coordinates.length).toBeGreaterThan(10);
-    expect(routes[0].coordinates[0][0]).toBeCloseTo(data.emergencies[0].lon, 3);
-    expect(routes[0].coordinates.at(-1)?.[1]).toBeCloseTo(19.05, 3);
+    const amb = data.ambulances.find((a) => a.code === data.emergencies[0].ambulanceCode);
+    expect(routes[0].from).toEqual({ lat: amb!.lat, lon: amb!.lon });
+    expect(routes[0].to.lat).toBeCloseTo(19.05, 3);
+    expect(routes[0].label).toContain("Lilavati");
+  });
+
+  it("routes responding units to the scene and skips cases with no leg in progress", () => {
+    const emergencies = [
+      {
+        ...buildPublicDashboard(snapshot, NOW).emergencies[0],
+        id: "e-responding",
+        status: "EN_ROUTE_TO_SCENE",
+        hospitalId: "h1",
+        hospitalName: "Lilavati Hospital and Research Centre",
+        lat: 19.02,
+        lon: 72.86,
+        ambulanceCode: "AMB-1",
+      },
+      {
+        ...buildPublicDashboard(snapshot, NOW).emergencies[0],
+        id: "e-transport",
+        status: "EN_ROUTE_TO_HOSPITAL",
+        hospitalId: "h1",
+        hospitalName: "Lilavati Hospital and Research Centre",
+        lat: 19.03,
+        lon: 72.85,
+        ambulanceCode: null,
+      },
+      {
+        ...buildPublicDashboard(snapshot, NOW).emergencies[0],
+        id: "e-new",
+        status: "NEW",
+        hospitalId: "h1",
+        ambulanceCode: null,
+      },
+    ];
+    const ambulances = [
+      {
+        ...buildPublicDashboard(snapshot, NOW).ambulances[0],
+        id: "a1",
+        code: "AMB-1",
+        lat: 19.05,
+        lon: 72.88,
+      },
+    ];
+    const hospitals = buildPublicDashboard(snapshot, NOW).hospitals;
+
+    const targets = selectRouteTargets(emergencies, ambulances, hospitals);
+    expect(targets).toHaveLength(2);
+    expect(targets[0]).toMatchObject({
+      emergencyId: "e-responding",
+      kind: "to_scene",
+      from: { lat: 19.05, lon: 72.88 },
+      to: { lat: 19.02, lon: 72.86 },
+      label: "AMB-1 → scene",
+    });
+    expect(targets[1]).toMatchObject({
+      emergencyId: "e-transport",
+      kind: "to_hospital",
+      from: { lat: 19.03, lon: 72.85 },
+      to: { lat: 19.05, lon: 72.83 },
+    });
+    expect(selectRouteTargets(emergencies, ambulances, hospitals, 1)).toHaveLength(1);
   });
 
   it("returns an honest empty state when the snapshot is unavailable", () => {

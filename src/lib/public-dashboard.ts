@@ -421,68 +421,124 @@ function resolvePlace(locality: string | null, wardCode: string | null, rng: () 
   return { area: "Mumbai", lat: 19.076 + jitter(), lon: 72.8777 + jitter() };
 }
 
-export type IncidentRoute = {
-  id: string;
-  kind: "to_hospital" | "to_scene";
-  coordinates: [number, number][];
+export type RouteFactor = {
+  key: "traffic" | "peak" | "weather" | "incident";
+  label: string;
+  detail: string;
+  tone: "live" | "estimate" | "info";
+  /** Extra minutes this factor added to the ETA, when known. */
+  delayMin?: number;
 };
 
-/** Sample a gentle quadratic arc between two lon/lat points for map route lines. */
-function arcPoints(from: [number, number], to: [number, number], steps = 26): [number, number][] {
-  const [x0, y0] = from;
-  const [x1, y1] = to;
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  if (Math.hypot(dx, dy) < 1e-6) return [from, to];
-  const mx = (x0 + x1) / 2 - dy * 0.16;
-  const my = (y0 + y1) / 2 + dx * 0.16;
-  const pts: [number, number][] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const a = (1 - t) * (1 - t);
-    const b = 2 * (1 - t) * t;
-    const c = t * t;
-    pts.push([a * x0 + b * mx + c * x1, a * y0 + b * my + c * y1]);
-  }
-  return pts;
-}
+/** A real road route (server-computed via TomTom/Mapbox/OSRM/Valhalla) for an in-transit case. */
+export type PublicRoute = {
+  id: string;
+  emergencyId: string;
+  kind: "to_scene" | "to_hospital";
+  /** [lon, lat] road geometry from the routing provider. */
+  coordinates: [number, number][];
+  from: { lat: number; lon: number };
+  to: { lat: number; lon: number };
+  label: string;
+  ambulanceCode: string | null;
+  distanceKm: number;
+  /** ETA after traffic/peak/weather/hazard factors. */
+  durationMin: number;
+  baseDurationMin: number;
+  delayMin: number;
+  trafficAware: boolean;
+  provider: string;
+  factors: RouteFactor[];
+};
+
+export type PublicRouteTarget = {
+  id: string;
+  emergencyId: string;
+  kind: "to_scene" | "to_hospital";
+  from: { lat: number; lon: number };
+  to: { lat: number; lon: number };
+  label: string;
+  ambulanceCode: string | null;
+};
+
+const TO_SCENE_STATUSES = new Set(["AMBULANCE_ASSIGNED", "EN_ROUTE_TO_SCENE"]);
+const TO_HOSPITAL_STATUSES = new Set(["PATIENT_ONBOARD", "EN_ROUTE_TO_HOSPITAL"]);
 
 /**
- * Curved route lines for in-transit cases: scene → receiving hospital, or
- * unit → scene when no destination is recorded yet. Purely presentational.
+ * Which leg each in-transit case is actually on: unit → scene while responding,
+ * unit → hospital once the patient is onboard. Cases without an assigned unit
+ * or destination are skipped rather than given a decorative line.
  */
-export function buildIncidentRoutes(
+export function selectRouteTargets(
   emergencies: PublicEmergency[],
   ambulances: PublicAmbulance[],
   hospitals: PublicHospital[],
-  limit = 8,
-): IncidentRoute[] {
+  limit = 4,
+): PublicRouteTarget[] {
   const hospitalById = new Map(hospitals.map((h) => [h.id, h]));
   const ambulanceByCode = new Map(ambulances.map((a) => [a.code, a]));
-  const routes: IncidentRoute[] = [];
+  const out: PublicRouteTarget[] = [];
   for (const e of emergencies) {
-    const hospital = e.hospitalId ? hospitalById.get(e.hospitalId) : undefined;
-    if (hospital) {
-      routes.push({
+    const ambulance = e.ambulanceCode ? ambulanceByCode.get(e.ambulanceCode) : undefined;
+    let target: PublicRouteTarget | null = null;
+    if (TO_SCENE_STATUSES.has(e.status) && ambulance) {
+      target = {
         id: `route-${e.id}`,
-        kind: "to_hospital",
-        coordinates: arcPoints([e.lon, e.lat], [hospital.lon, hospital.lat]),
-      });
-    } else if (e.ambulanceCode) {
-      const ambulance = ambulanceByCode.get(e.ambulanceCode);
-      if (!ambulance) continue;
-      routes.push({
-        id: `route-${e.id}`,
+        emergencyId: e.id,
         kind: "to_scene",
-        coordinates: arcPoints([ambulance.lon, ambulance.lat], [e.lon, e.lat]),
-      });
-    } else {
-      continue;
+        from: { lat: ambulance.lat, lon: ambulance.lon },
+        to: { lat: e.lat, lon: e.lon },
+        label: `${ambulance.code} → scene`,
+        ambulanceCode: ambulance.code,
+      };
+    } else if (TO_HOSPITAL_STATUSES.has(e.status)) {
+      const hospital = e.hospitalId ? hospitalById.get(e.hospitalId) : undefined;
+      if (hospital) {
+        const origin = ambulance
+          ? { lat: ambulance.lat, lon: ambulance.lon }
+          : { lat: e.lat, lon: e.lon };
+        target = {
+          id: `route-${e.id}`,
+          emergencyId: e.id,
+          kind: "to_hospital",
+          from: origin,
+          to: { lat: hospital.lat, lon: hospital.lon },
+          label: `${ambulance?.code ?? "Ambulance"} → ${hospital.displayName}`,
+          ambulanceCode: ambulance?.code ?? null,
+        };
+      }
     }
-    if (routes.length >= limit) break;
+    if (target) out.push(target);
+    if (out.length >= limit) break;
   }
-  return routes;
+  return out;
 }
+
+/** Payload for the public 3D navigation map: real road routes + map markers. */
+export type PublicNavPayload = {
+  generatedAt: string;
+  city: string;
+  routes: PublicRoute[];
+  emergencies: Array<{
+    id: string;
+    ref: string;
+    lat: number;
+    lon: number;
+    categoryLabel: string;
+    severity: PublicEmergency["severity"];
+    statusLabel: string;
+    area: string;
+  }>;
+  hospitals: Array<{ id: string; name: string; lat: number; lon: number; status: HospitalStatus }>;
+  ambulances: Array<{
+    id: string;
+    code: string;
+    lat: number;
+    lon: number;
+    status: AmbulanceStatus;
+    statusLabel: string;
+  }>;
+};
 
 const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

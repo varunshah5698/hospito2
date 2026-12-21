@@ -56,6 +56,22 @@ durations get the peak/weather allowance below. Results are shown per vehicle
 simulated (seeded). If no provider returns a cell, the row says "Scene ETA
 unavailable" rather than showing a straight-line guess.
 
+### Public 3D navigation map (`/public`, `/api/public/routes`)
+The public dashboard's "Live Ambulance Tracking – Mumbai" card is a MapLibre 3D
+map (`src/components/public/live-nav-map.tsx`) fed by `/api/public/routes`.
+`buildPublicRoutes()` selects the leg each in-transit case is actually on
+(unit → scene while responding, unit → hospital once the patient is onboard),
+computes the road geometry and ETA with the same provider chain as matching
+(`route()`, cached 60 s) and lists the factors in the ETA: live-traffic
+provider (tomtom/mapbox) or "No live traffic key", peak-hour allowance,
+Open-Meteo rainfall allowance and live TomTom hazards intersecting the route.
+The map animates a heading-aligned 3D vehicle along the road polyline in
+time-lapse (≈0.9 s per ETA minute), with a follow camera, travelled trail and
+an HUD showing remaining ETA, distance, average speed and factor chips. Case
+and ambulance endpoints are the public dashboard's simulated positions; the
+HUD and legend label the geometry provider and whether the ETA is
+traffic-aware. No hand-drawn arcs or invented ETA numbers are used.
+
 ### Nominatim
 Address search, proxied server-side with an identifying User-Agent and a 3-second
 cache. Rate-limited to respect the public usage policy. The search box is biased to
