@@ -491,10 +491,14 @@ export function TrackingView({ view, onCancel }: { view: PatientRequestView; onC
                     )}
                   </div>
                   <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-300">
-                    <Clock className="size-3.5 text-slate-400" />
-                    {hospital.confirmedAt && view.status !== "HANDED_OVER"
-                      ? `About ${hospital.travelMinutes ?? "—"} min by ambulance (simulated)`
-                      : "Journey complete"}
+                    <Clock className="size-3.5 shrink-0 text-slate-400" />
+                    {view.status === "HANDED_OVER"
+                      ? "Journey complete"
+                      : hospital.travelMinutes !== null
+                        ? `About ${hospital.travelMinutes} min by ambulance (simulated)`
+                        : view.status === "EN_ROUTE_TO_HOSPITAL" || view.status === "PATIENT_PICKED_UP"
+                          ? "Waiting for the driver's hospital ETA…"
+                          : "Travel time appears once you are on the way to hospital"}
                   </p>
                 </>
               ) : (
@@ -550,9 +554,7 @@ export function TrackingView({ view, onCancel }: { view: PatientRequestView; onC
       <Panel className="p-3.5">
         <p className="flex items-center gap-2 text-[12px] font-semibold text-white">
           <Clock className="size-4 text-blue-300" /> Emergency Timeline
-          <span className="ml-auto text-[10px] font-normal text-slate-500">
-            All timestamps IST · times shown for the compressed demo
-          </span>
+          <span className="ml-auto text-[10px] font-normal text-slate-500">All timestamps IST</span>
         </p>
         <ol className="mt-3 space-y-0">
           {view.timeline.map((entry, index) => {

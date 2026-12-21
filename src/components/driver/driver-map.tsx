@@ -384,6 +384,8 @@ export function DriverMap({
           position: relative;
           display: grid;
           place-items: center;
+          width: max-content;
+          height: max-content;
         }
         .gh-drv-marker__pin {
           display: grid;
