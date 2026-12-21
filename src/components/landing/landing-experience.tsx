@@ -70,7 +70,7 @@ export function LandingExperience({ trafficAware = false }: { trafficAware?: boo
               className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--color-plum)] px-3 text-[13px] font-semibold text-white hover:bg-[var(--color-plum-800)] sm:px-4"
             >
               <span className="sm:hidden">Sign in</span>
-              <span className="hidden sm:inline">Access command center</span>
+              <span className="hidden sm:inline">Staff sign-in</span>
               <ArrowRight className="size-3.5" />
             </Link>
           </div>

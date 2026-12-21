@@ -21,7 +21,7 @@ import { useConvex } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { cn } from "@/lib/utils";
 
-type RoleKey = "public" | "hospital" | "admin";
+type RoleKey = "public" | "hospital";
 
 type Role = {
   key: RoleKey;
@@ -58,27 +58,12 @@ const ROLES: Role[] = [
     body: "Update beds, specialists and receiving status so every dispatch sees what your hospital can actually take.",
     bullets: ["ICU & bed availability", "Specialists and equipment", "Inbound pre-alerts"],
   },
-  {
-    key: "admin",
-    index: "03",
-    title: "Administrator",
-    caption: "Control room",
-    icon: ShieldCheck,
-    accent: "#8C5266",
-    headline: "Watch the whole city.",
-    body: "Every case, every dispatch, every permission — one audited control plane for the network.",
-    bullets: ["Command centre & fleet", "Users, roles & integrations", "Audit trail & settings"],
-  },
 ];
 
 const DEMO: Record<Exclude<RoleKey, "public">, { email: string; label: string }[]> = {
   hospital: [
     { email: "hospital.admin@goldenhour.demo", label: "Hospital admin" },
     { email: "hospital.team@goldenhour.demo", label: "Emergency team" },
-  ],
-  admin: [
-    { email: "admin@goldenhour.demo", label: "Super admin" },
-    { email: "dispatcher@goldenhour.demo", label: "Dispatcher" },
   ],
 };
 
@@ -152,15 +137,15 @@ function DoorCard({
   );
 }
 
-function StaffPanel({ role }: { role: Exclude<RoleKey, "public"> }) {
+function StaffPanel() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get("next");
-  const meta = ROLES.find((r) => r.key === role)!;
+  const meta = ROLES.find((r) => r.key === "hospital")!;
   const { signIn } = useSignInWithUsernamePassword(api.auth);
   const convex = useConvex();
 
-  const demoTint = DEMO[role][0];
+  const demoTint = DEMO.hospital[0];
 
   const [email, setEmail] = useState(DEMO_PASSWORD ? demoTint.email : "");
   const [password, setPassword] = useState(DEMO_PASSWORD);
@@ -171,7 +156,7 @@ function StaffPanel({ role }: { role: Exclude<RoleKey, "public"> }) {
   const passwordRef = useRef<HTMLInputElement>(null);
 
   async function resolveDestination() {
-    const fallback = role === "hospital" ? "/hospitals" : "/administration";
+    const fallback = "/hospitals";
     // Role comes from the database; the selected panel never grants access.
     try {
       const me = await convex.query(api.users.session, {});
@@ -246,9 +231,7 @@ function StaffPanel({ role }: { role: Exclude<RoleKey, "public"> }) {
         {meta.headline}
       </h2>
       <p className="mt-2 max-w-[38ch] text-[13px] leading-relaxed text-[var(--color-plum-600)]">
-        {role === "hospital"
-          ? "Sign in to report capacity and acknowledge inbound cases. Your hospital is assigned to your account."
-          : "Sign in to monitor operations, manage access and audit every decision."}
+        Sign in to report capacity and acknowledge inbound cases. Your hospital is assigned to your account.
       </p>
 
       <ul className="mt-4 space-y-1.5">
@@ -276,7 +259,7 @@ function StaffPanel({ role }: { role: Exclude<RoleKey, "public"> }) {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder={role === "hospital" ? "you@hospital.org" : "you@goldenhour.demo"}
+              placeholder="you@hospital.org"
               className={inputBase}
             />
           </div>
@@ -348,7 +331,7 @@ function StaffPanel({ role }: { role: Exclude<RoleKey, "public"> }) {
           </p>
         </div>
         <div className="mt-2.5 flex flex-wrap gap-2">
-          {DEMO[role].map((account) => (
+          {DEMO.hospital.map((account) => (
             <button
               key={account.email}
               type="button"
@@ -449,10 +432,7 @@ function Backdrop() {
 
 function LoginExperienceInner() {
   const params = useSearchParams();
-  const initial: RoleKey = (() => {
-    const q = params.get("role");
-    return q === "hospital" || q === "admin" ? q : "public";
-  })();
+  const initial: RoleKey = params.get("role") === "hospital" ? "hospital" : "public";
   const [role, setRole] = useState<RoleKey>(initial);
   const meta = ROLES.find((r) => r.key === role)!;
 
@@ -484,11 +464,11 @@ function LoginExperienceInner() {
         <div className="relative my-auto py-10 lg:py-12">
           <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-white/50">Access control</p>
           <h1 className="mt-3 max-w-[12ch] text-balance text-[clamp(38px,4.6vw,62px)] font-semibold leading-[0.98] tracking-[-0.045em]">
-            Three doors. One golden hour.
+            Two doors. One golden hour.
           </h1>
           <p className="mt-4 max-w-[44ch] text-[13.5px] leading-relaxed text-white/65">
-            Public is open to everyone. Hospital and control-room access is provisioned by your organisation — your role
-            comes from the database, never from this page.
+            Public is open to everyone. Hospital access is provisioned by your organisation — your role comes from the
+            database, never from this page.
           </p>
 
           <div className="mt-8 grid gap-2.5" role="group" aria-label="Choose access type">
@@ -532,7 +512,7 @@ function LoginExperienceInner() {
             className="w-full max-w-[430px] rounded-[26px] border border-[var(--color-hairline)] bg-[var(--color-card-primary)]/95 p-6 shadow-[var(--shadow-raised)] backdrop-blur-sm sm:p-8"
             key={role}
           >
-            {role === "public" ? <PublicPanel /> : <StaffPanel role={role} />}
+            {role === "public" ? <PublicPanel /> : <StaffPanel />}
           </div>
         </div>
 

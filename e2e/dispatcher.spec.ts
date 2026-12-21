@@ -14,7 +14,7 @@ test.describe("dispatcher workflow", () => {
   test.skip(!PASSWORD, "DEMO_PASSWORD not set");
 
   test("signs in and lands on the command center", async ({ page }) => {
-    await page.goto("/login");
+    await page.goto("/login?role=hospital");
     await page.getByLabel("Work email").fill(DISPATCHER);
     await page.getByLabel("Password").fill(PASSWORD!);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -26,7 +26,7 @@ test.describe("dispatcher workflow", () => {
   });
 
   test("creates a cardiac case and sees capability-based ranking", async ({ page }) => {
-    await page.goto("/login");
+    await page.goto("/login?role=hospital");
     await page.getByLabel("Work email").fill(DISPATCHER);
     await page.getByLabel("Password").fill(PASSWORD!);
     await page.getByRole("button", { name: "Sign in" }).click();
