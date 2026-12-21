@@ -36,9 +36,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyNote, Panel, PanelHeader, SimulatedBadge, StatusPill } from "./hospital-ui";
-import { categoryMeta, PROVENANCE_META, READINESS_META } from "@/lib/domain";
+import { PROVENANCE_META, READINESS_META } from "@/lib/domain";
 import { clockTime, cn, initials, relativeTime } from "@/lib/utils";
 import type { HospitalProfile } from "@/lib/data/hospitals";
+import { HospitalIncoming, type IncomingTracking, type PreAlertHistoryRow } from "./hospital-incoming";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -142,7 +143,7 @@ const NAV: Array<{ key: string; label: string; icon: React.ElementType }> = [
   { key: "beds", label: "Beds & ventilators", icon: BedDouble },
   { key: "specialists", label: "Specialists on duty", icon: Stethoscope },
   { key: "capabilities", label: "Facilities & equipment", icon: Building2 },
-  { key: "incoming", label: "Incoming emergencies", icon: Siren },
+  { key: "incoming", label: "Pre-alerts & tracking", icon: Siren },
   { key: "history", label: "Readiness history", icon: History },
 ];
 
@@ -518,11 +519,17 @@ export function HospitalProfileView({
   nowIso,
   user,
   isDispatch = false,
+  incomingTracking,
+  incomingRoutes,
+  preAlertHistory,
 }: {
   profile: HospitalProfile;
   nowIso: string;
   user: HospitalPortalUser;
   isDispatch?: boolean;
+  incomingTracking: IncomingTracking;
+  incomingRoutes: Record<string, [number, number][]>;
+  preAlertHistory: PreAlertHistoryRow[];
 }) {
   const router = useRouter();
   const { signOut } = useAuthActions();
@@ -543,6 +550,14 @@ export function HospitalProfileView({
     return () => window.clearInterval(id);
   }, []);
 
+  // Keep incoming patient tracking and pre-alerts fresh while the desk is open.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, 20_000);
+    return () => window.clearInterval(id);
+  }, [router]);
+
   const nowMs = new Date(nowIso).getTime();
   const h = profile.hospital;
   const canEdit = profile.canEdit;
@@ -557,6 +572,11 @@ export function HospitalProfileView({
   const unavailableSpecs = profile.specialists.filter((s) => s.status === "unavailable");
   const itemCount =
     profile.resources.length + profile.specialists.length + profile.capabilities.length + profile.equipment.length;
+  const incomingRows = incomingTracking.rows;
+  const incomingCount = incomingRows.length;
+  const pendingPreAlerts = incomingRows.filter(
+    (r) => r.preAlert && ["SENT", "DELIVERED", "ACKNOWLEDGED"].includes(r.preAlert.status),
+  ).length;
 
   const goTo = (key: string) => {
     setSection(key);
@@ -724,6 +744,16 @@ export function HospitalProfileView({
                   >
                     <Icon className="size-[17px] shrink-0" strokeWidth={1.9} />
                     <span className="flex-1">{item.label}</span>
+                    {item.key === "incoming" && (pendingPreAlerts > 0 || incomingCount > 0) && (
+                      <span
+                        className={cn(
+                          "grid min-w-[20px] place-items-center rounded-full px-1.5 text-[10px] font-bold leading-[18px]",
+                          pendingPreAlerts > 0 ? "bg-amber-400 text-[#3b2600]" : "bg-rose-500 text-white",
+                        )}
+                      >
+                        {pendingPreAlerts > 0 ? pendingPreAlerts : incomingCount}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
@@ -745,15 +775,6 @@ export function HospitalProfileView({
                 </Link>
               </li>
             )}
-            <li>
-              <Link
-                href="/pre-alerts"
-                className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-[12px] font-medium text-slate-400 transition-colors hover:bg-white/[0.05] hover:text-slate-100"
-              >
-                <Siren className="size-4 shrink-0" strokeWidth={1.9} />
-                <span className="flex-1">Pre-alerts</span>
-              </Link>
-            </li>
             <li>
               <Link
                 href="/case-tracking"
@@ -943,9 +964,15 @@ export function HospitalProfileView({
             />
             <KpiCard
               icon={<Siren />}
-              label="Incoming emergencies"
-              value={String(profile.incoming.length)}
-              sub={profile.incoming.length ? "Expected or arrived at your hospital" : "No incoming patients right now"}
+              label="Incoming patients"
+              value={String(incomingCount)}
+              sub={
+                pendingPreAlerts > 0
+                  ? `${pendingPreAlerts} pre-alert${pendingPreAlerts === 1 ? "" : "s"} awaiting acknowledgement`
+                  : incomingCount > 0
+                    ? "En route — live tracking below"
+                    : "No incoming patients right now"
+              }
               tone="rose"
             />
           </section>
@@ -1235,56 +1262,14 @@ export function HospitalProfileView({
             </Panel>
           </section>
 
-          {/* Incoming emergencies */}
-          <section id="incoming" className="scroll-mt-24">
-            <Panel>
-              <PanelHeader
-                icon={<Siren className="size-4" />}
-                title="Incoming emergencies"
-                subtitle="Cases routed to your hospital by dispatch — keep beds and specialists current for these"
-                action={
-                  <Link
-                    href="/pre-alerts"
-                    className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-blue-400 transition-colors hover:text-blue-300"
-                  >
-                    Pre-alerts desk <ArrowUpRight className="size-3.5" />
-                  </Link>
-                }
-              />
-              <div className="px-4 pb-4 sm:px-5">
-                {profile.incoming.length === 0 ? (
-                  <EmptyNote>
-                    No incoming patients right now. New cases appear here as soon as dispatch routes them to your
-                    hospital.
-                  </EmptyNote>
-                ) : (
-                  <ul className="space-y-2">
-                    {profile.incoming.map((i) => (
-                      <li
-                        key={i.caseId}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-3"
-                      >
-                        <div className="min-w-0">
-                          <Link
-                            href={`/emergencies/${i.caseId}`}
-                            className="font-mono text-[12px] font-semibold text-slate-100 hover:text-blue-300 hover:underline"
-                          >
-                            {i.caseNumber}
-                          </Link>
-                          <p className="mt-0.5 text-[11px] text-slate-400">
-                            {categoryMeta(i.category).label} · {i.status.replace(/_/g, " ")} · ETA {clockTime(i.etaAt)}
-                          </p>
-                        </div>
-                        <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[10.5px] font-medium capitalize text-slate-200">
-                          Pre-alert {i.preAlertStatus ?? "not sent"}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </Panel>
-          </section>
+          {/* Pre-alerts & incoming patient tracking */}
+          <HospitalIncoming
+            tracking={incomingTracking}
+            routes={incomingRoutes}
+            history={preAlertHistory}
+            canRespond={canEdit}
+            nowIso={nowIso}
+          />
 
           {/* History */}
           <section id="history" className="grid scroll-mt-24 gap-4 xl:grid-cols-12">

@@ -5,12 +5,10 @@ import { getPreAlerts } from "@/lib/data/fleet";
 import { PreAlertInbox } from "@/components/prealerts/prealert-inbox";
 import { Skeleton } from "@/components/ui";
 
-
 // Authenticated, per-request screen: blocking is correct here.
 export const instant = false;
 
 export const metadata = { title: "Pre-alerts" };
-
 
 async function Body({ canRespond }: { canRespond: boolean }) {
   const rows = await getPreAlerts();
@@ -22,6 +20,10 @@ export default async function PreAlertsPage() {
   if (!user) redirect("/login");
   if (!canDispatch(user.roles) && !canManageHospital(user.roles)) {
     redirect(homeForRole(user.primaryRole));
+  }
+  // Hospital teams work from the pre-alerts & tracking panel in their own desk.
+  if (!canDispatch(user.roles) && user.hospitalIds[0]) {
+    redirect(`/hospitals/${user.hospitalIds[0]}#incoming`);
   }
 
   // Only the receiving hospital can respond; dispatch and super admins can view only.

@@ -49,6 +49,8 @@ export type TrackingMapProps = {
   hospital: { lat: number; lon: number } | null;
   route: [number, number][];
   simulated: boolean;
+  /** Legend / aria label for the scene marker (defaults to the patient wording). */
+  patientLabel?: string;
   /** Ask the map to refocus; changing `nonce` re-triggers the focus. */
   focus?: { target: "all" | "hospital" | "patient"; nonce: number };
   className?: string;
@@ -62,6 +64,7 @@ export function TrackingMap({
   hospital,
   route,
   simulated,
+  patientLabel = "Your location",
   focus,
   className,
 }: TrackingMapProps) {
@@ -210,7 +213,7 @@ export function TrackingMap({
       const el = document.createElement("div");
       el.className = "gh-pat-marker gh-pat-marker--patient";
       el.setAttribute("role", "img");
-      el.setAttribute("aria-label", "Your location");
+      el.setAttribute("aria-label", patientLabel);
       el.innerHTML = `<span class="gh-pat-marker__pulse"></span><span class="gh-pat-marker__pin">${PIN_SVG}</span>`;
       patientMarker.current = new maplibregl.Marker({ element: el, anchor: "center" })
         .setLngLat([patient.lon, patient.lat])
@@ -251,7 +254,7 @@ export function TrackingMap({
       hospMarker.current.remove();
       hospMarker.current = null;
     }
-  }, [patient, ambulance, hospital, ready]);
+  }, [patient, ambulance, hospital, patientLabel, ready]);
 
   // Fit the view when the emergency is first tracked or the destination changes.
   const hospitalKey = hospital ? `${hospital.lat.toFixed(3)},${hospital.lon.toFixed(3)}` : "";
@@ -307,7 +310,7 @@ export function TrackingMap({
             <span className="grid size-4 place-items-center rounded-full bg-[#f43f5e] text-white [&_svg]:size-2.5">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6" /></svg>
             </span>
-            Your location
+            {patientLabel}
           </li>
           <li className="flex items-center gap-2">
             <span className="grid size-4 place-items-center rounded-full bg-[#3b82f6] text-white [&_svg]:size-2.5">
