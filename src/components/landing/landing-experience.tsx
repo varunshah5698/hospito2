@@ -391,12 +391,12 @@ export function LandingExperience({ trafficAware = false }: { trafficAware?: boo
                 <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
               </Link>
               <Link
-                href="/public/emergency"
-                className="group inline-flex h-12 items-center gap-2 rounded-full bg-[var(--color-card-primary)] px-7 text-[14px] font-semibold text-[var(--color-plum)] transition-transform hover:-translate-y-0.5"
-              >
-                Find Ambulance
-                <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-              </Link>
+              href="/emergency"
+              className="group inline-flex h-12 items-center gap-2 rounded-full bg-[var(--color-card-primary)] px-7 text-[14px] font-semibold text-[var(--color-plum)] transition-transform hover:-translate-y-0.5"
+            >
+              Find Ambulance
+              <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+            </Link>
             </div>
             <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/60">
               OpenStreetMap geography · Simulated capacity · Human approval
