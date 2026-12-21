@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Compass, LocateFixed, Minus, Navigation, Pause, Play, Plus } from "lucide-react";
+import { Compass, LocateFixed, Maximize2, Minus, Navigation, Pause, Play, Plus } from "lucide-react";
 
 import type { PublicNavPayload } from "@/lib/public-dashboard";
 import {
@@ -25,14 +25,15 @@ import { cn } from "@/lib/utils";
  * (TomTom/Mapbox live traffic when a key is configured, otherwise OSRM/Valhalla
  * road network + peak/weather/hazard allowances). Case and ambulance endpoints
  * are the dashboard's simulated positions. The animation is a time-lapse along
- * the road polyline, with a follow camera, heading-oriented vehicle and an HUD
- * listing every factor in the ETA.
+ * the road polyline with a smooth follow camera, a CSS-3D ambulance that lies
+ * on the map plane (rotating with the road heading), an energy pulse flowing
+ * ahead along the route and an HUD listing every factor in the ETA.
  */
 
 const STYLE_URL = "https://tiles.openfreemap.org/styles/dark";
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
-const INITIAL_PITCH = 55;
 const INITIAL_BEARING = -20;
+const FOLLOW_PITCH = 55;
 
 if (typeof window !== "undefined") {
   maplibregl.setWorkerCount(4);
@@ -72,8 +73,6 @@ const svgOpen = (size: number, stroke: number) =>
 const PLUS_SVG = `${svgOpen(13, 3.2)}<path d="M5 12h14"/><path d="M12 5v14"/></svg>`;
 const AMBULANCE_SVG = `${svgOpen(14, 2)}<path d="M10 10H6"/><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.28a1 1 0 0 0-.684-.948l-1.923-.641a1 1 0 0 1-.578-.502l-1.539-3.076A1 1 0 0 0 16.382 8H14"/><path d="M8 8v4"/><path d="M9 18h6"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>`;
 const SIREN_SVG = `${svgOpen(14, 2.2)}<path d="M7 18v-6a5 5 0 1 1 10 0v6"/><path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z"/><path d="M21 12h1"/><path d="M18.5 4.5 18 5"/><path d="M2 12h1"/><path d="M12 2v1"/><path d="m4.929 4.929.707.707"/><path d="M12 12v6"/></svg>`;
-/** Top-down ambulance that reads correctly when rotated to the road heading. */
-const TOP_AMBULANCE_SVG = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="5.5" y="2.5" width="13" height="19" rx="4.2" fill="#f8fafc"/><rect x="7.6" y="4.4" width="8.8" height="4.2" rx="1.6" fill="#0ea5e9"/><rect x="11" y="10.6" width="2" height="6.4" rx="0.6" fill="#ef4444"/><rect x="8.8" y="12.8" width="6.4" height="2" rx="0.6" fill="#ef4444"/><rect x="8" y="17.6" width="3.2" height="2.2" rx="0.8" fill="#fca5a5"/><rect x="12.8" y="17.6" width="3.2" height="2.2" rx="0.8" fill="#93c5fd"/></svg>`;
 
 const FACTOR_TONE: Record<string, string> = {
   live: "border-sky-400/45 bg-sky-500/15 text-sky-100",
@@ -85,6 +84,43 @@ const FACTOR_DOT: Record<string, string> = {
   estimate: "bg-amber-300",
   info: "bg-slate-400",
 };
+
+/** Stacked CSS-3D slices that give the top-down ambulance real height on the map plane. */
+function vehicleMarkup() {
+  const slabs = Array.from({ length: 9 }, (_, i) => {
+    const z = i * 2;
+    const stripe = i === 3 || i === 4;
+    const shade = 0.5 + i * 0.058;
+    const base = stripe ? [220, 38, 38] : [226, 232, 240];
+    const rgb = base.map((c) => Math.round(c * shade)).join(",");
+    return `<span class="gh-amb__slab" style="transform:translate(-50%,-50%) translateZ(${z}px);background:rgb(${rgb})"></span>`;
+  }).join("");
+  return `<span class="gh-amb">
+    <span class="gh-amb__shadow"></span>
+    <span class="gh-amb__glow gh-amb__glow--red"></span>
+    <span class="gh-amb__glow gh-amb__glow--blue"></span>
+    <span class="gh-amb__beam"></span>
+    <span class="gh-amb__pulse"></span>
+    ${slabs}
+    <span class="gh-amb__top">
+      <span class="gh-amb__stripe"></span>
+      <span class="gh-amb__windshield"></span>
+      <span class="gh-amb__cross"></span>
+      <span class="gh-amb__bar"><i class="gh-amb__bar-red"></i><i class="gh-amb__bar-blue"></i></span>
+      <span class="gh-amb__mirror gh-amb__mirror--l"></span>
+      <span class="gh-amb__mirror gh-amb__mirror--r"></span>
+      <span class="gh-amb__headlight gh-amb__headlight--l"></span>
+      <span class="gh-amb__headlight gh-amb__headlight--r"></span>
+      <span class="gh-amb__taillight gh-amb__taillight--l"></span>
+      <span class="gh-amb__taillight gh-amb__taillight--r"></span>
+      <span class="gh-amb__wheel gh-amb__wheel--fl"></span>
+      <span class="gh-amb__wheel gh-amb__wheel--fr"></span>
+      <span class="gh-amb__wheel gh-amb__wheel--rl"></span>
+      <span class="gh-amb__wheel gh-amb__wheel--rr"></span>
+    </span>
+    <span class="gh-amb__beacon"></span>
+  </span>`;
+}
 
 function decorateNavMap(map: MapLibreMap) {
   for (const [prop, layer, value] of RECOLOR) {
@@ -119,7 +155,7 @@ function decorateNavMap(map: MapLibreMap) {
       type: "fill-extrusion",
       source: "openmaptiles",
       "source-layer": "building",
-      minzoom: 12.6,
+      minzoom: 12.4,
       paint: {
         "fill-extrusion-color": [
           "interpolate",
@@ -138,9 +174,9 @@ function decorateNavMap(map: MapLibreMap) {
           "interpolate",
           ["linear"],
           ["zoom"],
-          12.6,
+          12.4,
           0,
-          14,
+          13.6,
           ["*", 1.7, ["coalesce", ["get", "render_height"], ["get", "height"], 8]],
         ],
         "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], ["get", "min_height"], 0],
@@ -151,7 +187,7 @@ function decorateNavMap(map: MapLibreMap) {
     firstSymbol,
   );
 
-  // Other active routes (faint context).
+  // Other active routes (faint dashed context).
   map.addSource("gh-other-routes", { type: "geojson", data: EMPTY_FC });
   map.addLayer(
     {
@@ -162,7 +198,8 @@ function decorateNavMap(map: MapLibreMap) {
       paint: {
         "line-color": "#60a5fa",
         "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.4, 15, 2.6],
-        "line-opacity": 0.42,
+        "line-opacity": 0.34,
+        "line-dasharray": [2, 2],
       },
     },
     firstSymbol,
@@ -178,9 +215,9 @@ function decorateNavMap(map: MapLibreMap) {
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": ["case", ["==", ["get", "tone"], "live"], "#38bdf8", "#f59e0b"],
-        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 9, 15, 20],
-        "line-opacity": 0.3,
-        "line-blur": 6,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 14, 15, 30],
+        "line-opacity": 0.34,
+        "line-blur": 8,
       },
     },
     firstSymbol,
@@ -192,15 +229,29 @@ function decorateNavMap(map: MapLibreMap) {
       source: "gh-nav-route",
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        "line-color": ["case", ["==", ["get", "tone"], "live"], "#7dd3fc", "#fcd34d"],
-        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.8, 15, 5.2],
+        "line-color": ["case", ["==", ["get", "tone"], "live"], "#38bdf8", "#fbbf24"],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 15, 7.5],
         "line-opacity": 0.95,
       },
     },
     firstSymbol,
   );
+  map.addLayer(
+    {
+      id: "gh-nav-route-core",
+      type: "line",
+      source: "gh-nav-route",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#ffffff",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.4, 15, 2.4],
+        "line-opacity": 0.88,
+      },
+    },
+    firstSymbol,
+  );
 
-  // Travelled trail + ground halo at the vehicle.
+  // Travelled part of the route (behind the ambulance).
   map.addSource("gh-nav-trail", { type: "geojson", data: EMPTY_FC });
   map.addLayer(
     {
@@ -209,14 +260,48 @@ function decorateNavMap(map: MapLibreMap) {
       source: "gh-nav-trail",
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        "line-color": "#ffffff",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 3.2, 15, 5.6],
-        "line-opacity": 0.92,
-        "line-blur": 0.5,
+        "line-color": "#e2e8f0",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.4, 15, 4.4],
+        "line-opacity": 0.5,
+        "line-blur": 0.4,
       },
     },
     firstSymbol,
   );
+
+  // Energy pulse sliding ahead along the remaining route.
+  map.addSource("gh-nav-comet", { type: "geojson", data: EMPTY_FC });
+  map.addLayer(
+    {
+      id: "gh-nav-comet-glow",
+      type: "line",
+      source: "gh-nav-comet",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#e0f2fe",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 9, 15, 18],
+        "line-opacity": 0.55,
+        "line-blur": 6,
+      },
+    },
+    firstSymbol,
+  );
+  map.addLayer(
+    {
+      id: "gh-nav-comet-core",
+      type: "line",
+      source: "gh-nav-comet",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#ffffff",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.8, 15, 4.8],
+        "line-opacity": 0.95,
+      },
+    },
+    firstSymbol,
+  );
+
+  // Ground halo under the vehicle.
   map.addSource("gh-nav-halo", { type: "geojson", data: EMPTY_FC });
   map.addLayer(
     {
@@ -224,21 +309,34 @@ function decorateNavMap(map: MapLibreMap) {
       type: "circle",
       source: "gh-nav-halo",
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 12, 15, 30],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 10, 15, 26],
         "circle-color": "#38bdf8",
-        "circle-opacity": 0.25,
-        "circle-blur": 0.8,
+        "circle-opacity": 0.22,
+        "circle-blur": 0.9,
       },
     },
     firstSymbol,
   );
 }
 
-export function LiveNavMap({ className }: { className?: string }) {
+type CamState = { lon: number; lat: number; bearing: number; zoom: number; pitch: number };
+
+export function LiveNavMap({
+  className,
+  variant = "card",
+  onExpand,
+}: {
+  className?: string;
+  variant?: "card" | "full";
+  onExpand?: () => void;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map());
   const vehicleRef = useRef<maplibregl.Marker | null>(null);
+  const camRef = useRef<CamState>({ lon: 72.855, lat: 19.045, bearing: INITIAL_BEARING, zoom: 13, pitch: FOLLOW_PITCH });
+  const fitZoomRef = useRef(13.2);
+  const recenterRef = useRef(0);
 
   const [ready, setReady] = useState(false);
   const [mapFailed, setMapFailed] = useState(false);
@@ -479,7 +577,7 @@ export function LiveNavMap({ className }: { className?: string }) {
     const map = mapRef.current;
     if (!map || !ready) return;
     const all = payload?.routes ?? [];
-    const active = all.find((r) => r.id === routeId) ?? null;
+    const active = all.find((r) => r.id === activeId) ?? null;
     const other = map.getSource("gh-other-routes") as GeoJSONSource | undefined;
     other?.setData({
       type: "FeatureCollection",
@@ -504,7 +602,7 @@ export function LiveNavMap({ className }: { className?: string }) {
           ]
         : [],
     });
-  }, [payload, routeId, ready]);
+  }, [payload, activeId, ready]);
 
   // When there is no in-transit case, frame the context markers.
   useEffect(() => {
@@ -538,12 +636,20 @@ export function LiveNavMap({ className }: { className?: string }) {
     const totalMs = animationMs(route.durationMin);
     const reduced = reducedRef.current;
 
-    // Moving 3D vehicle marker (heading-aligned, lies flat on the map plane).
+    // Zoom that keeps the whole route framed in this container.
+    const containerW = map.getContainer().clientWidth || 800;
+    const distanceM = Math.max(400, route.distanceKm * 1000);
+    const lat0 = coords[0][1];
+    const mpp = Math.max(1.8, (distanceM * 1.2) / Math.max(280, containerW * (variant === "full" ? 0.56 : 0.62)));
+    const fitZoom = Math.min(15.1, Math.max(12.2, Math.log2((156543.03392 * Math.cos((lat0 * Math.PI) / 180)) / mpp)));
+    fitZoomRef.current = fitZoom;
+
+    // Moving CSS-3D ambulance (lies on the map plane, rotates with the road heading).
     const el = document.createElement("div");
     el.className = "gh-nav-vehicle";
     el.setAttribute("role", "img");
-    el.setAttribute("aria-label", `Ambulance ${route.label} navigating`);
-    el.innerHTML = `<span class="gh-nav-vehicle__ring"></span><span class="gh-nav-vehicle__beam"></span><span class="gh-nav-vehicle__body">${TOP_AMBULANCE_SVG}</span><span class="gh-nav-vehicle__siren"></span>`;
+    el.setAttribute("aria-label", `Ambulance ${route.ambulanceCode ?? ""} navigating ${route.label}`);
+    el.innerHTML = vehicleMarkup();
     const start = pointAlongRoute(coords, cum, 0);
     const marker = new maplibregl.Marker({
       element: el,
@@ -556,24 +662,47 @@ export function LiveNavMap({ className }: { className?: string }) {
       .addTo(map);
     vehicleRef.current = marker;
 
-    // Open on the route in 3D (jump for reduced motion).
-    const mid = pointAlongRoute(coords, cum, 0.45);
+    // Origin + destination markers with labels.
+    const end = pointAlongRoute(coords, cum, 1);
+    const originEl = document.createElement("div");
+    originEl.className = "gh-nav-end gh-nav-end--origin";
+    originEl.innerHTML = `<span class="gh-nav-end__dot"></span><span class="gh-nav-end__label">${route.kind === "to_hospital" ? "Pickup" : "Ambulance"}</span>`;
+    const originMarker = new maplibregl.Marker({ element: originEl, anchor: "center" })
+      .setLngLat([coords[0][0], coords[0][1]])
+      .addTo(map);
+    const destEl = document.createElement("div");
+    destEl.className = "gh-nav-end";
+    destEl.innerHTML = `<span class="gh-nav-end__dot"></span><span class="gh-nav-end__label">${route.kind === "to_hospital" ? "Destination hospital" : "Emergency scene"}</span>`;
+    const destMarker = new maplibregl.Marker({ element: destEl, anchor: "center" })
+      .setLngLat([end.lon, end.lat])
+      .addTo(map);
+
+    // Open on the route in 3D.
+    const openAt = pointAlongRoute(coords, cum, reduced ? 0.5 : 0.06);
+    const openZoom = reduced ? Math.max(11.8, fitZoom - 0.6) : fitZoom;
+    camRef.current = {
+      lon: openAt.lon,
+      lat: openAt.lat,
+      bearing: reduced ? INITIAL_BEARING : openAt.heading,
+      zoom: openZoom,
+      pitch: reduced ? 45 : FOLLOW_PITCH,
+    };
     map.flyTo({
-      center: [mid.lon, mid.lat],
-      zoom: 14.2,
-      pitch: INITIAL_PITCH,
-      bearing: mid.heading,
-      offset: [0, -70],
-      speed: 0.9,
+      center: [openAt.lon, openAt.lat],
+      zoom: openZoom,
+      pitch: reduced ? 45 : FOLLOW_PITCH,
+      bearing: reduced ? INITIAL_BEARING : openAt.heading,
+      speed: 1.1,
       curve: 1.35,
-      duration: reduced ? 0 : 1800,
+      duration: reduced ? 0 : 1200,
       essential: true,
     });
 
     const trailSrc = map.getSource("gh-nav-trail") as GeoJSONSource | undefined;
     const haloSrc = map.getSource("gh-nav-halo") as GeoJSONSource | undefined;
+    const cometSrc = map.getSource("gh-nav-comet") as GeoJSONSource | undefined;
     const setTrail = (f: number) => {
-      const slice = sliceRoute(coords, cum, Math.max(0, f - 0.22), f);
+      const slice = sliceRoute(coords, cum, 0, f);
       trailSrc?.setData({
         type: "Feature",
         properties: {},
@@ -603,35 +732,55 @@ export function LiveNavMap({ className }: { className?: string }) {
     let holdUntil = 0;
     let arrivedShown = false;
     let lastTrail = -1;
+    let lastComet = 0;
     let lastHud = 0;
-    let lastCamera = 0;
     let lastStatus = "";
+    let followStart = 0;
+    let prevFollow = followRef.current;
+    let lastRecenter = recenterRef.current;
+
+    const syncCamFromMap = () => {
+      const c = map.getCenter();
+      camRef.current = {
+        lon: c.lng,
+        lat: c.lat,
+        bearing: map.getBearing(),
+        zoom: map.getZoom(),
+        pitch: map.getPitch(),
+      };
+    };
 
     const frame = (ts: number) => {
       raf = requestAnimationFrame(frame);
-      if (!lastTs) lastTs = ts;
+      if (!lastTs) {
+        lastTs = ts;
+        followStart = ts + 1400;
+      }
       const dt = Math.min(80, ts - lastTs);
       lastTs = ts;
       const playingNow = playingRef.current;
+      const following = followRef.current;
 
       if (holdUntil > 0) {
         if (ts >= holdUntil) {
           holdUntil = 0;
           elapsed = 0;
           arrivedShown = false;
-          // Glide back to the start for the next loop instead of snapping.
-          if (followRef.current && !reduced) {
-            lastCamera = ts + 1500;
-            map.easeTo({
-              center: [start.lon, start.lat],
-              zoom: 14.2,
-              pitch: INITIAL_PITCH,
-              bearing: start.heading,
-              offset: [0, -70],
-              duration: 1400,
-              essential: true,
-            });
-          }
+          // Loop cleanly: cut back to the route start instead of flying backwards.
+          camRef.current = {
+            lon: start.lon,
+            lat: start.lat,
+            bearing: start.heading,
+            zoom: fitZoom,
+            pitch: FOLLOW_PITCH,
+          };
+          map.jumpTo({
+            center: [start.lon, start.lat],
+            zoom: fitZoom,
+            pitch: FOLLOW_PITCH,
+            bearing: start.heading,
+          });
+          followStart = ts + 400;
         }
       } else if (playingNow) {
         elapsed += dt;
@@ -642,9 +791,26 @@ export function LiveNavMap({ className }: { className?: string }) {
       marker.setLngLat([p.lon, p.lat]);
       marker.setRotation(p.heading);
 
-      if (Math.abs(f - lastTrail) > 0.0012 || (f === 1 && lastTrail !== 1)) {
+      if (Math.abs(f - lastTrail) > 0.002 || (f === 1 && lastTrail !== 1)) {
         lastTrail = f;
         setTrail(f);
+      }
+
+      // Energy pulse sliding ahead along the remaining route.
+      if (cometSrc && ts - lastComet > 55) {
+        lastComet = ts;
+        if (f < 0.999) {
+          const phase = (ts % 3000) / 3000;
+          const pulseF = f + phase * (1 - f);
+          const pulseTo = Math.min(1, pulseF + 0.045);
+          cometSrc.setData({
+            type: "Feature",
+            properties: {},
+            geometry: { type: "LineString", coordinates: sliceRoute(coords, cum, pulseF, pulseTo) },
+          });
+        } else {
+          cometSrc.setData(EMPTY_FC);
+        }
       }
 
       const statusNow = f >= 1 ? "Arrived" : playingNow ? "En route" : "Paused";
@@ -659,21 +825,41 @@ export function LiveNavMap({ className }: { className?: string }) {
 
       if (f >= 1 && !arrivedShown) {
         arrivedShown = true;
-        holdUntil = ts + 2600;
+        holdUntil = ts + 2800;
       }
 
-      if (followRef.current && playingNow && !reduced && f < 1 && ts - lastCamera > 420) {
-        lastCamera = ts;
-        map.easeTo({
-          center: [p.lon, p.lat],
-          zoom: Math.max(map.getZoom(), 14.6),
-          pitch: 58,
-          bearing: p.heading,
-          // Keep the vehicle above the bottom HUD panel.
-          offset: [0, -65],
-          duration: 520,
-          essential: true,
-        });
+      // Smooth follow camera: interpolate toward the vehicle instead of stacking eases.
+      if (!following) {
+        prevFollow = false;
+      } else if (!reduced) {
+        if (!prevFollow) {
+          prevFollow = true;
+          syncCamFromMap();
+          followStart = ts + 60;
+        }
+        if (recenterRef.current !== lastRecenter) {
+          lastRecenter = recenterRef.current;
+          syncCamFromMap();
+          camRef.current.zoom = fitZoom;
+          followStart = ts + 40;
+        }
+        if (playingNow && f < 1 && ts >= followStart) {
+          const cam = camRef.current;
+          const k = 1 - Math.exp(-dt / 400);
+          const kb = 1 - Math.exp(-dt / 520);
+          cam.lon += (p.lon - cam.lon) * k;
+          cam.lat += (p.lat - cam.lat) * k;
+          const diff = ((p.heading - cam.bearing + 540) % 360) - 180;
+          cam.bearing += diff * kb;
+          cam.zoom += (fitZoom - cam.zoom) * (1 - Math.exp(-dt / 900));
+          cam.pitch += (FOLLOW_PITCH - cam.pitch) * (1 - Math.exp(-dt / 700));
+          map.jumpTo({
+            center: [cam.lon, cam.lat],
+            bearing: cam.bearing,
+            zoom: cam.zoom,
+            pitch: cam.pitch,
+          });
+        }
       }
     };
     raf = requestAnimationFrame(frame);
@@ -682,6 +868,8 @@ export function LiveNavMap({ className }: { className?: string }) {
       cancelAnimationFrame(raf);
       try {
         marker.remove();
+        originMarker.remove();
+        destMarker.remove();
       } catch {
         // Map already torn down.
       }
@@ -690,12 +878,13 @@ export function LiveNavMap({ className }: { className?: string }) {
         try {
           trailSrc?.setData(EMPTY_FC);
           haloSrc?.setData(EMPTY_FC);
+          cometSrc?.setData(EMPTY_FC);
         } catch {
           // Map already torn down.
         }
       }
     };
-  }, [activeId, ready]);
+  }, [activeId, ready, variant]);
 
   const selectRoute = (id: string) => {
     const autoPlay = !reducedRef.current;
@@ -716,42 +905,25 @@ export function LiveNavMap({ className }: { className?: string }) {
     const next = !followRef.current;
     followRef.current = next;
     setFollow(next);
-    if (next) {
-      const map = mapRef.current;
-      const pos = vehicleRef.current?.getLngLat();
-      if (map && pos) {
-        map.easeTo({
-          center: [pos.lng, pos.lat],
-          zoom: Math.max(map.getZoom(), 14.6),
-          pitch: 58,
-          bearing: vehicleRef.current?.getRotation() ?? 0,
-          offset: [0, -65],
-          duration: 600,
-          essential: true,
-        });
-      }
+  };
+
+  const zoomBy = (delta: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (followRef.current) {
+      camRef.current.zoom = Math.min(17, Math.max(9.5, camRef.current.zoom + delta));
+    } else {
+      map.zoomTo(map.getZoom() + delta, { duration: 220 });
     }
   };
 
   const resetCamera = () => {
     const map = mapRef.current;
     if (!map) return;
-    const route = payloadRef.current?.routes.find((r) => r.id === routeIdRef.current);
-    if (route && route.coordinates.length > 1) {
-      const coords = route.coordinates as LonLat[];
-      const cum = cumulativeMeters(coords);
-      const mid = pointAlongRoute(coords, cum, 0.45);
+    if (payloadRef.current?.routes.some((r) => r.id === routeIdRef.current)) {
       followRef.current = true;
       setFollow(true);
-      map.flyTo({
-        center: [mid.lon, mid.lat],
-        zoom: 14.2,
-        pitch: INITIAL_PITCH,
-        bearing: mid.heading,
-        offset: [0, -70],
-        duration: 1200,
-        essential: true,
-      });
+      recenterRef.current += 1;
     } else {
       map.easeTo({ pitch: 45, bearing: INITIAL_BEARING, duration: 600 });
     }
@@ -787,7 +959,7 @@ export function LiveNavMap({ className }: { className?: string }) {
 
       {/* Route switcher */}
       {routes.length > 0 && (
-        <div className="absolute left-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap gap-1.5 pr-24 sm:pr-32">
+        <div className="absolute left-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap gap-1.5 overflow-x-auto pr-24 sm:flex-wrap sm:overflow-visible sm:pr-32">
           {routes.map((r) => (
             <button
               key={r.id}
@@ -795,7 +967,7 @@ export function LiveNavMap({ className }: { className?: string }) {
               onClick={() => selectRoute(r.id)}
               aria-pressed={r.id === routeId}
               className={cn(
-                "inline-flex max-w-[230px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-medium backdrop-blur transition-colors",
+                "inline-flex max-w-[230px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-medium backdrop-blur transition-colors",
                 r.id === routeId
                   ? "border-sky-400/60 bg-sky-500/25 text-white"
                   : "border-white/10 bg-[#081a30]/85 text-slate-300 hover:bg-[#0d2244] hover:text-white",
@@ -854,9 +1026,74 @@ export function LiveNavMap({ className }: { className?: string }) {
         </div>
       )}
 
-      {/* 3D navigation HUD */}
-      {selectedRoute && (
-        <div className="absolute bottom-3 left-3 z-20 w-[min(440px,calc(100%-24px))] rounded-2xl border border-white/10 bg-[#06142b]/92 p-3 shadow-[0_22px_50px_-18px_rgba(0,0,0,0.95)] backdrop-blur-md">
+      {/* Compact navigation bar (card) */}
+      {selectedRoute && variant === "card" && (
+        <div className="absolute bottom-3 left-3 right-[52px] z-20 flex items-center gap-3 rounded-2xl border border-white/10 bg-[#06142b]/92 px-3 py-2 shadow-[0_22px_50px_-18px_rgba(0,0,0,0.95)] backdrop-blur-md">
+          <div className="min-w-0 shrink-0">
+            <p className="flex items-center gap-1 text-[8px] font-bold uppercase tracking-[0.14em] text-sky-300">
+              <Navigation className="size-2.5" aria-hidden="true" /> 3D Nav
+            </p>
+            <div className="mt-0.5 flex items-baseline gap-1.5">
+              <span
+                ref={etaRef}
+                className="text-[20px] font-semibold leading-none tracking-[-0.02em] text-white tabular-nums"
+              />
+              <span ref={statusRef} className="text-[10px] font-semibold text-sky-300" />
+            </div>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2 text-[9.5px] leading-tight">
+              <span className="truncate font-medium text-slate-200">
+                {selectedRoute.ambulanceCode ? `${selectedRoute.ambulanceCode} · ` : ""}
+                {selectedRoute.kind === "to_hospital" ? "to hospital" : "to scene"}
+              </span>
+              <span className="shrink-0 tabular-nums text-slate-400">
+                <span ref={remRef} className="tabular-nums" /> ·{" "}
+                <span ref={speedRef} className="tabular-nums" />
+              </span>
+            </div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div
+                ref={barRef}
+                className={cn(
+                  "h-full w-0 rounded-full",
+                  selectedRoute.trafficAware
+                    ? "bg-gradient-to-r from-sky-400 to-cyan-200"
+                    : "bg-gradient-to-r from-amber-400 to-yellow-200",
+                )}
+              />
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label={playing ? "Pause 3D navigation" : "Play 3D navigation"}
+              className="grid size-8 place-items-center rounded-lg border border-white/10 bg-white/[0.05] text-slate-100 transition-colors hover:bg-white/10"
+            >
+              {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={toggleFollow}
+              aria-pressed={follow}
+              aria-label={follow ? "Stop camera follow" : "Follow ambulance in 3D"}
+              className={cn(
+                "grid size-8 place-items-center rounded-lg border transition-colors",
+                follow
+                  ? "border-sky-400/60 bg-sky-500/25 text-sky-100"
+                  : "border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/10",
+              )}
+            >
+              <Compass className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full navigation HUD (full-screen map) */}
+      {selectedRoute && variant === "full" && (
+        <div className="absolute bottom-3 left-3 right-[52px] z-20 rounded-2xl border border-white/10 bg-[#06142b]/92 p-4 shadow-[0_22px_50px_-18px_rgba(0,0,0,0.95)] backdrop-blur-md sm:bottom-4 sm:left-4 sm:right-auto sm:w-[min(460px,calc(100%-24px))]">
           <div className="flex items-center justify-between gap-2">
             <p className="flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-sky-300">
               <Navigation className="size-3" aria-hidden="true" /> 3D Navigation · Time-lapse
@@ -873,12 +1110,12 @@ export function LiveNavMap({ className }: { className?: string }) {
           </div>
 
           <div className="mt-2 flex items-end justify-between gap-3">
-            <div className="flex items-baseline gap-2">
+            <div className="flex shrink-0 items-baseline gap-2 whitespace-nowrap">
               <span
                 ref={etaRef}
-                className="text-[26px] font-semibold leading-none tracking-[-0.02em] text-white tabular-nums"
+                className="text-[26px] font-semibold leading-none tracking-[-0.02em] text-white tabular-nums sm:text-[28px]"
               />
-              <span ref={statusRef} className="text-[11px] font-semibold text-sky-300" />
+              <span ref={statusRef} className="text-[12px] font-semibold text-sky-300" />
             </div>
             <div className="text-right text-[10.5px] leading-tight text-slate-300">
               <div>
@@ -892,7 +1129,7 @@ export function LiveNavMap({ className }: { className?: string }) {
             </div>
           </div>
 
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/10">
             <div
               ref={barRef}
               className={cn(
@@ -904,7 +1141,7 @@ export function LiveNavMap({ className }: { className?: string }) {
             />
           </div>
 
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
             {selectedRoute.factors.map((f) => (
               <span
                 key={`${f.key}-${f.label}`}
@@ -922,13 +1159,13 @@ export function LiveNavMap({ className }: { className?: string }) {
             ))}
           </div>
 
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={togglePlay}
                 aria-label={playing ? "Pause 3D navigation" : "Play 3D navigation"}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 text-[10.5px] font-semibold text-slate-100 transition-colors hover:bg-white/10"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-3 text-[11px] font-semibold text-slate-100 transition-colors hover:bg-white/10"
               >
                 {playing ? <Pause className="size-3" /> : <Play className="size-3" />}
                 {playing ? "Pause" : "Play"}
@@ -939,7 +1176,7 @@ export function LiveNavMap({ className }: { className?: string }) {
                 aria-pressed={follow}
                 aria-label={follow ? "Stop camera follow" : "Follow ambulance in 3D"}
                 className={cn(
-                  "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[10.5px] font-semibold transition-colors",
+                  "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition-colors",
                   follow
                     ? "border-sky-400/60 bg-sky-500/25 text-sky-100"
                     : "border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/10",
@@ -958,20 +1195,21 @@ export function LiveNavMap({ className }: { className?: string }) {
 
       {/* Map controls */}
       <div className="absolute bottom-3 right-3 z-20 flex flex-col gap-1.5">
-        <button
-          type="button"
-          onClick={() => mapRef.current?.zoomIn()}
-          aria-label="Zoom in"
-          className={controlClass}
-        >
+        {onExpand && (
+          <button
+            type="button"
+            onClick={onExpand}
+            aria-label="Open full-screen live map"
+            title="Open full-screen live map"
+            className={controlClass}
+          >
+            <Maximize2 className="size-4" />
+          </button>
+        )}
+        <button type="button" onClick={() => zoomBy(1)} aria-label="Zoom in" className={controlClass}>
           <Plus className="size-4" />
         </button>
-        <button
-          type="button"
-          onClick={() => mapRef.current?.zoomOut()}
-          aria-label="Zoom out"
-          className={controlClass}
-        >
+        <button type="button" onClick={() => zoomBy(-1)} aria-label="Zoom out" className={controlClass}>
           <Minus className="size-4" />
         </button>
         <button
@@ -1034,85 +1272,313 @@ export function LiveNavMap({ className }: { className?: string }) {
             opacity: 0;
           }
         }
+
+        /* ---- CSS-3D ambulance: slices stacked on the map plane (local -Y = forward, +Z = up) ---- */
         .gh-nav-vehicle {
-          /* .maplibregl-marker supplies position:absolute; top:0; left:0 — do not override it. */
-          width: 46px;
-          height: 46px;
-          display: grid;
-          place-items: center;
+          width: 0;
+          height: 0;
+          transform-style: preserve-3d;
           pointer-events: none;
         }
-        .gh-nav-vehicle__ring {
+        .gh-amb {
           position: absolute;
-          inset: -8px;
-          border-radius: 999px;
-          border: 2px solid rgba(56, 189, 248, 0.7);
-          animation: gh-nav-ring 1.8s ease-out infinite;
+          left: 0;
+          top: 0;
+          transform-style: preserve-3d;
+          transform: scale3d(1.22, 1.22, 1.22);
         }
-        @keyframes gh-nav-ring {
+        .gh-amb > * {
+          position: absolute;
+          left: 0;
+          top: 0;
+          transform-style: preserve-3d;
+        }
+        .gh-amb__shadow {
+          width: 48px;
+          height: 34px;
+          border-radius: 999px;
+          background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0.35) 48%, transparent 74%);
+          transform: translate(-50%, -50%) translateY(6px) translateZ(0.4px);
+          filter: blur(3px);
+        }
+        .gh-amb__glow {
+          width: 96px;
+          height: 96px;
+          border-radius: 999px;
+          transform: translate(-50%, -50%) translateZ(0.6px);
+          filter: blur(2px);
+        }
+        .gh-amb__glow--red {
+          background: radial-gradient(circle, rgba(239, 68, 68, 0.52) 0%, transparent 62%);
+          animation: gh-amb-glow-red 0.62s steps(1) infinite;
+        }
+        .gh-amb__glow--blue {
+          background: radial-gradient(circle, rgba(59, 130, 246, 0.52) 0%, transparent 62%);
+          animation: gh-amb-glow-blue 0.62s steps(1) infinite;
+        }
+        @keyframes gh-amb-glow-red {
+          0%,
+          49% {
+            opacity: 0.95;
+          }
+          50%,
+          100% {
+            opacity: 0.1;
+          }
+        }
+        @keyframes gh-amb-glow-blue {
+          0%,
+          49% {
+            opacity: 0.1;
+          }
+          50%,
+          100% {
+            opacity: 0.95;
+          }
+        }
+        .gh-amb__beam {
+          width: 58px;
+          height: 88px;
+          clip-path: polygon(40% 100%, 60% 100%, 100% 0%, 0% 0%);
+          background: linear-gradient(to top, rgba(224, 242, 254, 0.6), rgba(224, 242, 254, 0.12) 55%, transparent 100%);
+          transform: translate(-50%, -100%) translateY(-21px) translateZ(0.8px);
+          filter: blur(1.2px);
+          opacity: 0.85;
+        }
+        .gh-amb__pulse {
+          width: 34px;
+          height: 34px;
+          border-radius: 999px;
+          border: 2px solid rgba(125, 211, 252, 0.85);
+          transform: translate(-50%, -50%) translateZ(1px) scale(0.55);
+          animation: gh-amb-ring 1.7s ease-out infinite;
+        }
+        @keyframes gh-amb-ring {
           0% {
-            transform: scale(0.55);
+            transform: translate(-50%, -50%) translateZ(1px) scale(0.55);
             opacity: 0.9;
           }
           100% {
-            transform: scale(1.6);
+            transform: translate(-50%, -50%) translateZ(1px) scale(2.5);
             opacity: 0;
           }
         }
-        .gh-nav-vehicle__beam {
+        .gh-amb__slab {
+          width: 24px;
+          height: 50px;
+          border-radius: 9px;
+        }
+        .gh-amb__top {
+          width: 24px;
+          height: 50px;
+          border-radius: 9px;
+          transform: translate(-50%, -50%) translateZ(18px);
+          background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 55%, #cbd5e1 100%);
+          box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.28), 0 0 14px rgba(125, 211, 252, 0.45);
+        }
+        .gh-amb__top > * {
           position: absolute;
-          left: 50%;
-          bottom: 58%;
-          width: 56px;
-          height: 68px;
-          transform: translateX(-50%);
-          background: linear-gradient(to top, rgba(125, 211, 252, 0.55), rgba(125, 211, 252, 0));
-          clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
-          filter: blur(1px);
-          pointer-events: none;
         }
-        .gh-nav-vehicle__body {
-          position: relative;
-          display: grid;
-          place-items: center;
-          width: 44px;
-          height: 44px;
-          border-radius: 14px;
-          background: linear-gradient(160deg, #38bdf8, #1d4ed8 60%, #172554);
-          border: 2px solid rgba(255, 255, 255, 0.95);
-          color: #fff;
-          box-shadow: 0 0 22px rgba(56, 189, 248, 0.9), 0 10px 18px rgba(0, 0, 0, 0.65);
+        .gh-amb__stripe {
+          left: 0;
+          right: 0;
+          top: 21px;
+          height: 7px;
+          background: linear-gradient(90deg, #b91c1c, #ef4444 50%, #b91c1c);
         }
-        .gh-nav-vehicle__body svg {
-          width: 26px;
-          height: 26px;
-        }
-        .gh-nav-vehicle__siren {
-          position: absolute;
-          top: 2px;
-          left: 50%;
-          width: 8px;
+        .gh-amb__windshield {
+          left: 3px;
+          right: 3px;
+          top: 5px;
           height: 8px;
-          border-radius: 999px;
-          transform: translateX(-50%);
-          animation: gh-nav-siren 0.55s steps(1) infinite;
+          border-radius: 4px 4px 2px 2px;
+          background: linear-gradient(180deg, #0f172a, #1d4ed8);
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
         }
-        @keyframes gh-nav-siren {
+        .gh-amb__cross {
+          left: 5px;
+          top: 30px;
+          width: 14px;
+          height: 14px;
+          background:
+            linear-gradient(#dc2626, #dc2626) center / 14px 4px no-repeat,
+            linear-gradient(#dc2626, #dc2626) center / 4px 14px no-repeat;
+        }
+        .gh-amb__bar {
+          left: 3px;
+          right: 3px;
+          top: 15px;
+          height: 5px;
+          border-radius: 3px;
+          overflow: hidden;
+          background: #0f172a;
+          display: flex;
+        }
+        .gh-amb__bar i {
+          flex: 1;
+        }
+        .gh-amb__bar-red {
+          background: #ef4444;
+          animation: gh-amb-bar-red 0.5s steps(1) infinite;
+        }
+        .gh-amb__bar-blue {
+          background: #3b82f6;
+          animation: gh-amb-bar-blue 0.5s steps(1) infinite;
+        }
+        @keyframes gh-amb-bar-red {
+          0%,
+          49% {
+            filter: brightness(1.7);
+            box-shadow: 0 0 8px #ef4444;
+          }
+          50%,
+          100% {
+            filter: brightness(0.6);
+          }
+        }
+        @keyframes gh-amb-bar-blue {
+          0%,
+          49% {
+            filter: brightness(0.6);
+          }
+          50%,
+          100% {
+            filter: brightness(1.7);
+            box-shadow: 0 0 8px #3b82f6;
+          }
+        }
+        .gh-amb__mirror {
+          top: 9px;
+          width: 4px;
+          height: 5px;
+          border-radius: 2px;
+          background: #0f172a;
+        }
+        .gh-amb__mirror--l {
+          left: -3px;
+        }
+        .gh-amb__mirror--r {
+          right: -3px;
+        }
+        .gh-amb__headlight {
+          top: 1.5px;
+          width: 4px;
+          height: 2.5px;
+          border-radius: 2px;
+          background: #fef9c3;
+          box-shadow: 0 0 7px #fde047;
+        }
+        .gh-amb__headlight--l {
+          left: 4px;
+        }
+        .gh-amb__headlight--r {
+          right: 4px;
+        }
+        .gh-amb__taillight {
+          bottom: 1.5px;
+          width: 4px;
+          height: 2.5px;
+          border-radius: 2px;
+          background: #f87171;
+          box-shadow: 0 0 6px #ef4444;
+        }
+        .gh-amb__taillight--l {
+          left: 4px;
+        }
+        .gh-amb__taillight--r {
+          right: 4px;
+        }
+        .gh-amb__wheel {
+          width: 4px;
+          height: 9px;
+          border-radius: 2px;
+          background: #0b1220;
+        }
+        .gh-amb__wheel--fl {
+          left: -2px;
+          top: 8px;
+        }
+        .gh-amb__wheel--fr {
+          right: -2px;
+          top: 8px;
+        }
+        .gh-amb__wheel--rl {
+          left: -2px;
+          bottom: 8px;
+        }
+        .gh-amb__wheel--rr {
+          right: -2px;
+          bottom: 8px;
+        }
+        .gh-amb__beacon {
+          width: 14px;
+          height: 14px;
+          border-radius: 999px;
+          transform: translate(-50%, -50%) translateZ(26px);
+          animation: gh-amb-beacon 0.5s steps(1) infinite;
+        }
+        @keyframes gh-amb-beacon {
           0%,
           49% {
             background: #ef4444;
-            box-shadow: 0 0 12px 3px rgba(239, 68, 68, 0.95);
+            box-shadow: 0 0 18px 8px rgba(239, 68, 68, 0.9);
           }
           50%,
           100% {
             background: #3b82f6;
-            box-shadow: 0 0 12px 3px rgba(59, 130, 246, 0.95);
+            box-shadow: 0 0 18px 8px rgba(59, 130, 246, 0.9);
           }
         }
+
+        /* Route origin / destination labels */
+        .gh-nav-end {
+          width: 0;
+          height: 0;
+          pointer-events: none;
+        }
+        .gh-nav-end__dot {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 18px;
+          height: 18px;
+          margin: -9px 0 0 -9px;
+          border-radius: 999px;
+          border: 2px solid #fff;
+          background: #22c55e;
+          box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.22), 0 0 16px rgba(34, 197, 94, 0.7);
+        }
+        .gh-nav-end--origin .gh-nav-end__dot {
+          background: #f59e0b;
+          box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.2), 0 0 16px rgba(245, 158, 11, 0.7);
+        }
+        .gh-nav-end__label {
+          position: absolute;
+          left: 0;
+          top: 14px;
+          transform: translateX(-50%);
+          white-space: nowrap;
+          border-radius: 999px;
+          border: 1px solid rgba(255, 255, 255, 0.18);
+          background: rgba(6, 18, 36, 0.9);
+          padding: 3px 8px;
+          font: 600 10px/1 var(--font-inter), system-ui;
+          color: #dbeafe;
+          letter-spacing: 0.02em;
+        }
+        .gh-nav-end--origin .gh-nav-end__label {
+          top: auto;
+          bottom: 14px;
+        }
+
         @media (prefers-reduced-motion: reduce) {
           .gh-live-pulse,
-          .gh-nav-vehicle__ring,
-          .gh-nav-vehicle__siren {
+          .gh-amb__pulse,
+          .gh-amb__glow--red,
+          .gh-amb__glow--blue,
+          .gh-amb__bar-red,
+          .gh-amb__bar-blue,
+          .gh-amb__beacon {
             animation: none;
           }
         }

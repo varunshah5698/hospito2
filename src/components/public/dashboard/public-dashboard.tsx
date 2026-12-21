@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import {
   Activity,
   Ambulance,
@@ -11,10 +14,12 @@ import {
   Hospital,
   House,
   MapPin,
+  Maximize2,
   Plus,
   Settings,
   type LucideIcon,
 } from "lucide-react";
+import { LiveMapOverlay } from "@/components/public/live-map-overlay";
 import { LiveNavMap } from "@/components/public/live-nav-map";
 import { cn } from "@/lib/utils";
 
@@ -26,13 +31,13 @@ import { cn } from "@/lib/utils";
 const CARD =
   "relative overflow-hidden rounded-[18px] border border-white/[0.07] bg-[linear-gradient(152deg,rgba(23,40,69,0.9)_0%,rgba(14,27,50,0.94)_52%,rgba(11,22,41,0.97)_100%)] shadow-[0_24px_48px_-28px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.04)]";
 
-const NAV: Array<{ label: string; icon: LucideIcon; active?: boolean; badge?: string }> = [
-  { label: "Dashboard", icon: House, active: true },
-  { label: "Live Map", icon: MapPin },
-  { label: "Hospitals", icon: Building2 },
-  { label: "Pre-Alerts", icon: Bell, badge: "3" },
-  { label: "Analytics", icon: BarChart3 },
-  { label: "Settings", icon: Settings },
+const NAV: Array<{ key: string; label: string; icon: LucideIcon; active?: boolean; badge?: string }> = [
+  { key: "dashboard", label: "Dashboard", icon: House, active: true },
+  { key: "live-map", label: "Live Map", icon: MapPin },
+  { key: "hospitals", label: "Hospitals", icon: Building2 },
+  { key: "pre-alerts", label: "Pre-Alerts", icon: Bell, badge: "3" },
+  { key: "analytics", label: "Analytics", icon: BarChart3 },
+  { key: "settings", label: "Settings", icon: Settings },
 ];
 
 const KPIS = [
@@ -238,6 +243,7 @@ function KpiIcon({ index }: { index: number }) {
 
 export function PublicDashboard({ now }: { now?: string }) {
   const clock = formatIst(now);
+  const [liveMapOpen, setLiveMapOpen] = useState(false);
 
   return (
     <div
@@ -266,7 +272,7 @@ export function PublicDashboard({ now }: { now?: string }) {
             {NAV.map((item) =>
               item.active ? (
                 <a
-                  key={item.label}
+                  key={item.key}
                   href="/public"
                   aria-current="page"
                   className="flex h-[44px] items-center gap-3 rounded-[13px] border border-[#6ea8ff]/35 bg-[linear-gradient(100deg,#2f6fce_0%,#2959b5_55%,#1c3f85_100%)] px-4 text-[13.5px] font-semibold text-white shadow-[0_12px_28px_-12px_rgba(59,130,246,0.85),inset_0_1px_0_rgba(255,255,255,0.18)]"
@@ -274,9 +280,22 @@ export function PublicDashboard({ now }: { now?: string }) {
                   <item.icon className="size-[19px] shrink-0" fill="currentColor" strokeWidth={1.2} aria-hidden="true" />
                   {item.label}
                 </a>
+              ) : item.key === "live-map" ? (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setLiveMapOpen(true)}
+                  className="flex h-[44px] w-full items-center gap-3 rounded-[13px] px-4 text-left text-[13.5px] font-medium text-[#8fa5c6] transition-colors hover:bg-white/[0.07] hover:text-white"
+                >
+                  <item.icon className="size-[19px] shrink-0 text-[#7f97ba]" strokeWidth={1.9} aria-hidden="true" />
+                  {item.label}
+                  <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-sky-200">
+                    3D Live
+                  </span>
+                </button>
               ) : (
                 <span
-                  key={item.label}
+                  key={item.key}
                   aria-disabled="true"
                   title="Coming soon"
                   className="flex h-[44px] cursor-default items-center gap-3 rounded-[13px] px-4 text-[13.5px] font-medium text-[#8fa5c6]"
@@ -432,15 +451,25 @@ export function PublicDashboard({ now }: { now?: string }) {
                     <MapPin className="size-[18px] shrink-0 text-[#3b82f6]" fill="#3b82f6" strokeWidth={1.6} aria-hidden="true" />
                     <span className="truncate">Live Ambulance Tracking – Mumbai</span>
                   </h2>
-                  <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-[#0a1b34]/70 px-3 py-[5px] text-[11px] font-medium text-[#d3e1f4]">
-                    <span className="size-1.5 rounded-full bg-[#34d399] shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
-                    Real-Time
-                    <ChevronDown className="size-3.5 text-[#8fa5c6]" aria-hidden="true" />
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#0a1b34]/70 px-3 py-[5px] text-[11px] font-medium text-[#d3e1f4] sm:flex">
+                      <span className="size-1.5 rounded-full bg-[#34d399] shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
+                      Real-Time
+                      <ChevronDown className="size-3.5 text-[#8fa5c6]" aria-hidden="true" />
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLiveMapOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#6ea8ff]/40 bg-[#2f6fce]/30 px-3 py-[5px] text-[11px] font-semibold text-white transition-colors hover:bg-[#2f6fce]/50"
+                    >
+                      <Maximize2 className="size-3.5" aria-hidden="true" />
+                      Full Map
+                    </button>
+                  </div>
                 </header>
 
                 <div className="relative min-h-[360px] flex-1 overflow-hidden">
-                  <LiveNavMap className="absolute inset-0" />
+                  <LiveNavMap className="absolute inset-0" onExpand={() => setLiveMapOpen(true)} />
                 </div>
               </article>
 
@@ -645,6 +674,8 @@ export function PublicDashboard({ now }: { now?: string }) {
           </main>
         </div>
       </div>
+
+      {liveMapOpen && <LiveMapOverlay onClose={() => setLiveMapOpen(false)} />}
     </div>
   );
 }
