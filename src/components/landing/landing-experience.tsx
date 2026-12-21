@@ -382,13 +382,22 @@ export function LandingExperience({ trafficAware = false }: { trafficAware?: boo
             <p className="mx-auto mt-3 max-w-xl text-[14px] leading-relaxed text-white/80">
               Enter the emergency network and see the full workflow: intake, matching, dispatch, pre-alert and handoff.
             </p>
-            <Link
-              href="/login"
-              className="group mt-6 inline-flex h-12 items-center gap-2 rounded-full bg-[var(--color-card-primary)] px-7 text-[14px] font-semibold text-[var(--color-plum)] transition-transform hover:-translate-y-0.5"
-            >
-              Enter the emergency network
-              <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-            </Link>
+            <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+              <Link
+                href="/public"
+                className="group inline-flex h-12 items-center gap-2 rounded-full bg-[var(--color-card-primary)] px-7 text-[14px] font-semibold text-[var(--color-plum)] transition-transform hover:-translate-y-0.5"
+              >
+                Emergency Assistance
+                <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+              </Link>
+              <Link
+                href="/public/emergency"
+                className="group inline-flex h-12 items-center gap-2 rounded-full bg-[var(--color-card-primary)] px-7 text-[14px] font-semibold text-[var(--color-plum)] transition-transform hover:-translate-y-0.5"
+              >
+                Find Ambulance
+                <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+              </Link>
+            </div>
             <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/60">
               OpenStreetMap geography · Simulated capacity · Human approval
             </p>

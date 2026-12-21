@@ -1,4 +1,4 @@
-import type { LiveDispatch } from "@/lib/dispatch/types";
+import type { LiveDispatch, LiveNearbyAmbulance, PatientMedical } from "@/lib/dispatch/types";
 
 /**
  * Patient portal domain types.
@@ -180,6 +180,8 @@ export type EmergencyRequestRecord = {
   contactPhone?: string | null;
   /** Shared live dispatch state (offers, acceptance, GPS, route). */
   live?: LiveDispatch;
+  /** Medical details, collected only after a driver accepts. */
+  medical?: PatientMedical | null;
 };
 
 export type TimelineEntry = {
@@ -259,6 +261,12 @@ export type PatientRequestView = {
     provider: string;
   };
   ambulancePosition: { lat: number; lon: number; heading: number } | null;
+  /** Nearby ambulances discovered before assignment. */
+  nearby: LiveNearbyAmbulance[];
+  /** Assigned driver's callback number for the patient. Null for unassigned offers. */
+  driverPhone: string | null;
+  medical: { required: boolean; submitted: boolean; submittedAt: number | null };
+  destination: { confirmed: boolean; reason: string | null; selectedByPatient: boolean };
   timeline: TimelineEntry[];
   notifications: PatientNotification[];
   latestNotification: PatientNotification | null;

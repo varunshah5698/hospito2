@@ -22,6 +22,7 @@ const MAX_REQUESTS = 200;
 const globalStore = globalThis as unknown as {
   __ghDispatchStore?: DispatchStore;
   __ghDispatchStoreLoad?: Promise<DispatchStore>;
+  __ghDispatchQueue?: Promise<unknown>;
 };
 
 async function loadStore(): Promise<DispatchStore> {
@@ -67,19 +68,41 @@ async function persist(store: DispatchStore, now: number) {
 }
 
 /**
+ * Serializes all store mutations through a promise queue so concurrent
+ * requests (multi-device) cannot race on the shared in-memory store.
+ */
+export async function withStoreLock<T>(fn: () => Promise<T>): Promise<T> {
+  const previous = globalStore.__ghDispatchQueue ?? Promise.resolve();
+  let resolveLock: (value: unknown) => void;
+  const lock = new Promise((resolve) => {
+    resolveLock = resolve;
+  });
+  globalStore.__ghDispatchQueue = lock;
+  try {
+    await previous;
+    return await fn();
+  } finally {
+    resolveLock!(undefined);
+  }
+}
+
+/**
  * Runs a mutation/read against the shared store. Drivers are ensured and
  * expired offers are reassigned before `fn` runs. Results persist to disk.
+ * All calls are serialized through withStoreLock.
  */
 export async function withDispatchStore<T>(
   fn: (store: DispatchStore, now: number) => T | Promise<T>,
 ): Promise<T> {
-  const store = await loadStore();
-  const now = Date.now();
-  ensureDrivers(store, now);
-  expireOffers(store, now);
-  const result = await fn(store, now);
-  await persist(store, now);
-  return result;
+  return withStoreLock(async () => {
+    const store = await loadStore();
+    const now = Date.now();
+    ensureDrivers(store, now);
+    expireOffers(store, now);
+    const result = await fn(store, now);
+    await persist(store, now);
+    return result;
+  });
 }
 
 /** Read-only-style access that still refreshes drivers/offers; for GET handlers. */
@@ -95,19 +118,22 @@ export function isLiveRecord(record: EmergencyRequestRecord): boolean {
 
 export async function getRequestRecord(id: string): Promise<EmergencyRequestRecord | null> {
   if (!/^req_[a-z0-9_]+$/.test(id)) return null;
-  const store = await loadStore();
-  ensureDrivers(store, Date.now());
-  expireOffers(store, Date.now());
-  return store.requests[id] ?? null;
+  return withDispatchStore(async (store, now) => {
+    ensureDrivers(store, now);
+    expireOffers(store, now);
+    return store.requests[id] ?? null;
+  });
 }
 
 export async function listRequestRecords(clientId: string): Promise<EmergencyRequestRecord[]> {
   if (!clientId) return [];
-  const store = await loadStore();
-  return Object.values(store.requests)
-    .filter((r) => r.clientId === clientId)
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .slice(0, 20);
+  return withDispatchStore(async (store, now) => {
+    ensureDrivers(store, now);
+    return Object.values(store.requests)
+      .filter((r) => r.clientId === clientId)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 20);
+  });
 }
 
 export { persist as persistDispatchStore };

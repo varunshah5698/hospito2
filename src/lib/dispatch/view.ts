@@ -106,6 +106,13 @@ function notificationCopy(event: LiveEvent, live: LiveDispatch, ambulanceCode: s
         tone: "success",
         label: "Ambulance arrived at the pickup location.",
       };
+    case "destination_confirmed":
+      return {
+        title: "Hospital destination confirmed",
+        body: `${dest} is the confirmed receiving hospital. The driver gets the same destination and route.`,
+        tone: "success",
+        label: `Destination confirmed: ${dest}.`,
+      };
     case "picked_up":
       return {
         title: "Patient picked up",
@@ -249,6 +256,7 @@ export function computeLiveRequestView(record: EmergencyRequestRecord, now: numb
   }
 
   const destination = live.destination;
+  const destinationConfirmed = Boolean(live.destinationConfirmedAt);
   const hospital: TrackedHospital = {
     id: destination.id,
     name: destination.name,
@@ -258,8 +266,8 @@ export function computeLiveRequestView(record: EmergencyRequestRecord, now: numb
     lat: destination.lat,
     lon: destination.lon,
     travelMinutes: wantsHospital && etaMinutes !== null ? etaMinutes : null,
-    confirmed: true,
-    confirmedAt: live.timestamps.acceptedAt ?? live.timestamps.createdAt ?? record.createdAt,
+    confirmed: destinationConfirmed,
+    confirmedAt: live.destinationConfirmedAt ?? live.timestamps.acceptedAt ?? record.createdAt,
     updatedAt: null,
     updated: false,
   };
@@ -291,6 +299,18 @@ export function computeLiveRequestView(record: EmergencyRequestRecord, now: numb
       provider: live.route?.provider ?? "none",
     },
     ambulancePosition: gps ? { lat: gps.lat, lon: gps.lon, heading: gps.heading ?? 0 } : null,
+    nearby: live.nearby ?? [],
+    driverPhone: assignment?.driverPhone ?? null,
+    medical: {
+      required: Boolean(assignment) && live.status !== "TRIP_COMPLETED",
+      submitted: Boolean(record.medical),
+      submittedAt: record.medical?.submittedAt ?? null,
+    },
+    destination: {
+      confirmed: destinationConfirmed,
+      reason: live.destinationReason ?? null,
+      selectedByPatient: Boolean(destination.selectedByPatient),
+    },
     timeline,
     notifications,
     latestNotification: notifications.length ? notifications[notifications.length - 1] : null,

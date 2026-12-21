@@ -151,6 +151,59 @@ export type LiveOffer = {
   expiresAt: number;
 };
 
+/** One nearby ambulance shown to the patient while dispatch is searching. */
+export type LiveNearbyAmbulance = {
+  ambulanceId: string;
+  code: string;
+  categoryLabel: string;
+  lat: number;
+  lon: number;
+  distanceKm: number;
+  etaMinutes: number | null;
+  provider: string;
+  trafficAware: boolean;
+  /** `base` means no live fix exists; the marker is the ambulance base, not a live position. */
+  positionSource: "device" | "simulated_test" | "base";
+  gpsAt: number | null;
+  status: "offered" | "available" | "assigned" | "released";
+};
+
+/** An authorised destination change, recorded so both pages show the same history. */
+export type DestinationHistoryEntry = {
+  at: number;
+  hospitalId: string;
+  hospitalName: string;
+  actorRole: "patient" | "dispatcher" | "clinical" | "system";
+  reason: string;
+};
+
+export type PatientMedical = {
+  fullName: string | null;
+  age: string | null;
+  gender: string | null;
+  phone: string | null;
+  emergencyContact: string | null;
+  emergencyType:
+    | "cardiac"
+    | "stroke"
+    | "accident_trauma"
+    | "breathing"
+    | "pregnancy"
+    | "bleeding"
+    | "unconscious"
+    | "other";
+  symptoms: string | null;
+  conditions: string | null;
+  allergies: string | null;
+  medications: string | null;
+  bloodGroup: string | null;
+  history: string | null;
+  desiredDoctor: string | null;
+  desiredSpecialty: string | null;
+  hospitalRequirements: string | null;
+  submittedAt: number;
+};
+
 export type LiveDispatch = {
   status: DispatchStatus;
   destination: LiveDestination;
@@ -159,6 +212,14 @@ export type LiveDispatch = {
   /** All currently open offers (one per notified available driver). First to accept wins. */
   offers?: LiveOffer[];
   rejectedBy: string[];
+  /** Nearby ambulances discovered for this request (shown to the patient). */
+  nearby?: LiveNearbyAmbulance[];
+  /** Widened search round after all offers expire or are rejected. */
+  searchRound?: number;
+  /** Set when an authorised actor confirms the hospital destination. */
+  destinationConfirmedAt?: number | null;
+  destinationReason?: string | null;
+  destinationHistory?: DestinationHistoryEntry[];
   assignment: LiveAssignment | null;
   /** Real position reported by the assigned driver's device. Never synthetic. */
   driverGps: DriverGps | null;

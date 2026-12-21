@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowLeft, CheckCircle2, RotateCcw } from "lucide-react";
 import { PatientShell } from "./patient-shell";
@@ -67,6 +68,7 @@ export function PatientPortal({
 }) {
   const [assistant, setAssistant] = useState<AssistantState>(() => loadConversation() ?? greet("en"));
   const [view, setView] = useState<PatientRequestView | null>(null);
+  const router = useRouter();
   const [chatOpen, setChatOpen] = useState(false);
   const [location, setLocation] = useState<SharedLocation | null>(null);
   const [locationBusy, setLocationBusy] = useState(false);
@@ -531,7 +533,9 @@ export function PatientPortal({
       ) : (
         <HomeView
           onStartAssistant={() => setChatOpen(true)}
-          onFindAmbulance={() => setChatOpen(true)}
+          onFindAmbulance={() => {
+            router.push("/public/emergency");
+          }}
           location={location}
           locationBusy={locationBusy}
           locationMessage={locationMessage}

@@ -11,6 +11,7 @@ import { haversineKm, estimateMinutes } from "@/lib/geo";
 import type { EmergencyRequestRecord } from "@/lib/patient/types";
 import { DRIVER_ROSTER, isSuitableFor } from "./roster";
 import type {
+  DestinationHistoryEntry,
   DispatchReport,
   DispatchStatus,
   DriverGps,
@@ -21,13 +22,21 @@ import type {
   LiveDestination,
   LiveDispatch,
   LiveEvent,
+  LiveNearbyAmbulance,
   LiveOffer,
   LiveRouteSnapshot,
   LiveRouteLeg,
+  PatientMedical,
   ReportKind,
 } from "./types";
 
 export const OFFER_TTL_MS = 15_000;
+/** Maximum ambulances that hold an offer at the same time. First acceptance wins. */
+export const MAX_OFFERED = 3;
+/** Search radius per round; the last round searches the whole city. */
+export const SEARCH_RADII_KM = [8, 20, Number.POSITIVE_INFINITY];
+/** A device fix older than this is not used for a new offer. */
+export const OFFER_GPS_FRESH_MS = 60_000;
 
 export type DispatchStore = {
   seq: number;
@@ -167,10 +176,76 @@ export function pendingOfferFor(live: LiveDispatch | null | undefined, driverId:
   return liveOffers(live).find((o) => o.ambulanceId === driverId) ?? null;
 }
 
+/** A driver can receive a new offer only with a fresh status and a usable position. */
+function driverFreshForOffer(driver: DriverRecord, now: number): boolean {
+  if (!isFree(driver)) return false;
+  if (!driver.gps) return true; // Base location is used and labelled as such.
+  return now - driver.gps.at <= OFFER_GPS_FRESH_MS;
+}
+
+export type NearbyCandidate = { driver: DriverRecord; km: number };
+
+/** Nearby suitable ambulances for the current search round. */
+export function discoverNearby(
+  store: DispatchStore,
+  request: EmergencyRequestRecord,
+  now: number,
+  round = 0,
+): NearbyCandidate[] {
+  const live = request.live;
+  if (!live) return [];
+  const pickup = { lat: request.location.lat, lon: request.location.lon };
+  const all = Object.values(store.drivers)
+    .filter((d) => driverFreshForOffer(d, now) && !live.rejectedBy.includes(d.id))
+    .map((driver) => ({ driver, km: haversineKm(driverLastKnown(driver), pickup) }))
+    .filter((c) => Number.isFinite(c.km))
+    .sort((a, b) => a.km - b.km);
+  const suitable = all.filter((c) => isSuitableFor(request.summary.category, c.driver.vehicleCategory));
+  const pool = suitable.length ? suitable : all;
+  const radius = SEARCH_RADII_KM[Math.min(Math.max(round, 0), SEARCH_RADII_KM.length - 1)];
+  const inRadius = pool.filter((c) => c.km <= radius);
+  const chosen = (inRadius.length ? inRadius : pool).slice(0, MAX_OFFERED);
+  return chosen;
+}
+
+function nearbySnapshot(candidates: NearbyCandidate[], status: LiveNearbyAmbulance["status"]): LiveNearbyAmbulance[] {
+  return candidates.map(({ driver, km }) => ({
+    ambulanceId: driver.id,
+    code: driver.code,
+    categoryLabel: driver.categoryLabel,
+    lat: driverLastKnown(driver).lat,
+    lon: driverLastKnown(driver).lon,
+    distanceKm: Math.round(km * 10) / 10,
+    etaMinutes: Math.max(1, estimateMinutes(km)),
+    provider: "estimate",
+    trafficAware: false,
+    positionSource: driver.gps ? (driver.gps.source === "simulated_test" ? "simulated_test" : "device") : "base",
+    gpsAt: driver.gps?.at ?? null,
+    status,
+  }));
+}
+
+/** Overwrites road ETA and position details for the current nearby list. */
+export function updateNearbySnapshot(
+  store: DispatchStore,
+  requestId: string,
+  updates: Array<Pick<LiveNearbyAmbulance, "ambulanceId" | "distanceKm" | "etaMinutes" | "provider" | "trafficAware">>,
+): void {
+  const request = store.requests[requestId];
+  const live = request?.live;
+  if (!live || !live.nearby?.length) return;
+  const byId = new Map(updates.map((u) => [u.ambulanceId, u]));
+  live.nearby = live.nearby.map((n) => {
+    const u = byId.get(n.ambulanceId);
+    return u ? { ...n, ...u } : n;
+  });
+  recordUpdated(request, Date.now());
+}
+
 /**
- * Offers the request to every suitable, available, online ambulance that has
- * not already rejected it. The first driver to accept wins. Returns the
- * nearest offered driver or null when nobody is available.
+ * Offers the request to the 2-3 nearest suitable, available, online
+ * ambulances that have not already rejected it. The first driver to accept
+ * wins. Returns the nearest offered driver or null when nobody is available.
  */
 export function offerNext(store: DispatchStore, request: EmergencyRequestRecord, now: number): DriverRecord | null {
   const live = request.live;
@@ -183,15 +258,10 @@ export function offerNext(store: DispatchStore, request: EmergencyRequestRecord,
   }
   if (liveOffers(live).length) setOffers(live, []);
 
-  const pickup = { lat: request.location.lat, lon: request.location.lon };
-  const free = Object.values(store.drivers)
-    .filter((d) => isFree(d) && !live.rejectedBy.includes(d.id) && d.activeRequestId === null)
-    .map((d) => ({ driver: d, km: haversineKm(driverLastKnown(d), pickup) }))
-    .sort((a, b) => a.km - b.km);
-  const suitable = free.filter((c) => isSuitableFor(request.summary.category, c.driver.vehicleCategory));
-  const pool = suitable.length ? suitable : free;
+  const pool = discoverNearby(store, request, now, live.searchRound ?? 0);
 
   if (!pool.length) {
+    live.nearby = [];
     if (live.status !== "SEARCHING") {
       live.status = "SEARCHING";
       pushEvent(request, { action: "searching", actorRole: "system", actorId: "dispatch", patientVisible: true }, now);
@@ -207,6 +277,7 @@ export function offerNext(store: DispatchStore, request: EmergencyRequestRecord,
     expiresAt: now + OFFER_TTL_MS,
   }));
   setOffers(live, offers);
+  live.nearby = nearbySnapshot(pool, "offered");
   live.status = "OFFER_PENDING";
   live.offerEta = null;
   for (const { driver } of pool) {
@@ -276,10 +347,15 @@ export function expireOffers(store: DispatchStore, now: number): void {
     live.offerEta = null;
     if (remaining.length) {
       setOffers(live, remaining);
+      live.nearby = (live.nearby ?? []).map((n) =>
+        expired.some((o) => o.ambulanceId === n.ambulanceId) ? { ...n, status: "released" } : n,
+      );
       recordUpdated(request, now);
       continue;
     }
     setOffers(live, []);
+    live.nearby = [];
+    live.searchRound = Math.min((live.searchRound ?? 0) + 1, SEARCH_RADII_KM.length - 1);
     live.status = "SEARCHING";
     offerNext(store, request, now);
   }
@@ -389,6 +465,10 @@ export function acceptOffer(
     }
   }
   setOffers(live, []);
+  live.nearby = (live.nearby ?? []).map((n) => ({
+    ...n,
+    status: n.ambulanceId === driverId ? "assigned" : "released",
+  }));
   live.offerEta = null;
 
   const assignment: LiveAssignment = {
@@ -464,6 +544,10 @@ export function rejectOffer(
     return ok({ reassignedTo: remaining[0].code });
   }
   setOffers(live, []);
+  live.nearby = (live.nearby ?? []).map((n) =>
+    n.ambulanceId === driverId ? { ...n, status: "released" } : n,
+  );
+  live.searchRound = Math.min((live.searchRound ?? 0) + 1, SEARCH_RADII_KM.length - 1);
   live.status = "SEARCHING";
   const next = offerNext(store, request, now);
   return ok({ reassignedTo: next ? next.code : null });
@@ -774,6 +858,11 @@ export function buildLiveDispatch(destination: LiveDestination, contactPhone: st
     destination,
     offer: null,
     offers: [],
+    nearby: [],
+    searchRound: 0,
+    destinationConfirmedAt: null,
+    destinationReason: null,
+    destinationHistory: [],
     rejectedBy: [],
     assignment: null,
     driverGps: null,
@@ -808,6 +897,7 @@ export function createLiveRequestRecord(
     conversation: input.conversation,
     dispatch: input.dispatch,
     contactPhone: input.contactPhone,
+    medical: null,
     live: buildLiveDispatch(input.destination, input.contactPhone),
   };
   store.requests[id] = record;
@@ -821,6 +911,79 @@ export function createLiveRequestRecord(
     pushEvent(record, { action: "searching", actorRole: "system", actorId: "dispatch", patientVisible: true }, now);
   }
   return record;
+}
+
+/* --------------------------- medical + destination ---------------------- */
+
+export function savePatientMedical(
+  store: DispatchStore,
+  requestId: string,
+  medical: Omit<PatientMedical, "submittedAt">,
+  now: number,
+): EngineResult<{ request: EmergencyRequestRecord }> {
+  const request = store.requests[requestId];
+  const live = request?.live;
+  if (!request || !live) return fail("request_not_found", "Emergency request not found.");
+  if (!live.assignment) return fail("not_assigned", "No ambulance is assigned to this emergency yet.");
+  if (live.status === "TRIP_COMPLETED") return fail("trip_completed", "This trip is already complete.");
+  request.medical = { ...medical, submittedAt: now };
+  live.timestamps.medicalSubmittedAt = now;
+  pushEvent(
+    request,
+    {
+      action: "medical_recorded",
+      actorRole: "patient",
+      actorId: "patient",
+      detail: "Medical details recorded for hospital matching",
+    },
+    now,
+  );
+  return ok({ request });
+}
+
+export type DestinationActorRole = "patient" | "dispatcher" | "clinical";
+
+export function setDestination(
+  store: DispatchStore,
+  requestId: string,
+  hospital: LiveDestination,
+  actorRole: DestinationActorRole,
+  reason: string,
+  now: number,
+): EngineResult<{ request: EmergencyRequestRecord }> {
+  const request = store.requests[requestId];
+  const live = request?.live;
+  if (!request || !live) return fail("request_not_found", "Emergency request not found.");
+  if (!live.assignment) return fail("not_assigned", "No ambulance is assigned to this emergency yet.");
+  if (!hospital.id || !hospital.name || !validCoord(hospital.lat, hospital.lon)) {
+    return fail("bad_destination", "Invalid hospital destination.");
+  }
+  const cleanReason = reason.trim().slice(0, 240) || "Destination confirmed";
+  const entry: DestinationHistoryEntry = {
+    at: now,
+    hospitalId: hospital.id,
+    hospitalName: hospital.name,
+    actorRole,
+    reason: cleanReason,
+  };
+  live.destination = { ...hospital, selectedByPatient: actorRole === "patient" };
+  live.destinationConfirmedAt = now;
+  live.destinationReason = cleanReason;
+  live.destinationHistory = [...(live.destinationHistory ?? []), entry].slice(-10);
+  live.timestamps.destinationConfirmedAt = now;
+  if (live.route?.leg === "to_hospital") live.route = null;
+  pushEvent(
+    request,
+    {
+      action: "destination_confirmed",
+      actorRole: actorRole === "patient" ? "patient" : "system",
+      actorId: actorRole,
+      detail: `${hospital.name} · ${cleanReason}`,
+      patientVisible: true,
+    },
+    now,
+  );
+  return ok({ request });
 }
 
 export function estimateOfferDistanceKm(store: DispatchStore, request: EmergencyRequestRecord): number | null {
