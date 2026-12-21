@@ -55,8 +55,12 @@ const ROLES: Role[] = [
     icon: Building2,
     accent: "#6385A5",
     headline: "Keep the record honest.",
-    body: "Update beds, specialists and receiving status so every dispatch sees what your hospital can actually take.",
-    bullets: ["ICU & bed availability", "Specialists and equipment", "Inbound pre-alerts"],
+    body: "Update ICU beds, ventilators, specialists on duty and 30+ emergency capabilities so dispatch sends patients you can actually treat.",
+    bullets: [
+      "Changes are visible to dispatch immediately",
+      "Every update logged with your name and previous value",
+      "Readiness recalculated against emergency templates",
+    ],
   },
 ];
 
@@ -230,8 +234,26 @@ function StaffPanel() {
       <h2 className="mt-1.5 text-[30px] font-semibold leading-[1.05] tracking-[-0.035em] text-[var(--color-plum)]">
         {meta.headline}
       </h2>
-      <p className="mt-2 max-w-[38ch] text-[13px] leading-relaxed text-[var(--color-plum-600)]">
-        Sign in to report capacity and acknowledge inbound cases. Your hospital is assigned to your account.
+      <p className="mt-2 max-w-[40ch] text-[13px] leading-relaxed text-[var(--color-plum-600)]">
+        Sign in to keep your hospital&apos;s emergency readiness current — beds, ventilators, specialists on duty
+        for emergencies, facilities and incoming pre-alerts.
+      </p>
+
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        {[
+          { label: "Beds & ventilators", value: "ICU · HDU · ward · isolation · ventilators" },
+          { label: "Specialists on duty", value: "10 emergency specialties" },
+          { label: "Facilities", value: "13 capabilities — cath lab, CT, OT, blood bank…" },
+          { label: "Equipment", value: "Defibrillators · ECMO · transport ventilators" },
+        ].map((item) => (
+          <div key={item.label} className="rounded-xl border border-[var(--color-hairline)] bg-[var(--color-canvas)] px-3 py-2">
+            <p className="text-[11.5px] font-semibold text-[var(--color-plum)]">{item.label}</p>
+            <p className="mt-0.5 text-[10px] leading-snug text-[var(--color-plum-600)]">{item.value}</p>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[10.5px] leading-relaxed text-[var(--color-plum-400)]">
+        30+ readiness items · every update is timestamped, attributed to you and visible to dispatch immediately.
       </p>
 
       <ul className="mt-4 space-y-1.5">

@@ -23,6 +23,10 @@ export default async function HospitalsPage() {
   if (!canDispatch(user.roles) && !canManageHospital(user.roles)) {
     redirect(homeForRole(user.primaryRole));
   }
+  // Hospital teams work from their own dark availability desk, not the network list.
+  if (!canDispatch(user.roles) && user.hospitalIds[0]) {
+    redirect(`/hospitals/${user.hospitalIds[0]}`);
+  }
 
   return (
     <Suspense fallback={<Skeleton className="h-[600px] w-full" />}>
