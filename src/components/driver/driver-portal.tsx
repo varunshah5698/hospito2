@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import { haversineKm } from "@/lib/geo";
 import { pointAlong } from "@/lib/patient/simulation";
 import { DriverMap } from "./driver-map";
+import { TrafficWeatherHazardBar } from "@/components/patient/traffic-weather-hazard-bar";
 import type {
   DispatchStatus,
   DriverHistoryItem,
@@ -931,6 +932,9 @@ export function DriverPortal() {
                   </div>
                 </div>
               )}
+
+              {/* Live traffic, weather and hazard badges */}
+              <TrafficWeatherHazardBar lat={trip.pickup.lat} lon={trip.pickup.lon} />
 
               {/* Target / ETA card */}
               <div className="rounded-2xl border border-[#1c3a63]/70 bg-[#081a33]/80 p-3.5">

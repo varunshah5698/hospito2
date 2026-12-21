@@ -126,6 +126,21 @@ export function TrackingMap({
             }
           }
         }
+        // Traffic flow overlay (TomTom flow tiles proxied server-side; transparent when no key is set).
+        if (!instance.getSource("gh-patient-traffic")) {
+          instance.addSource("gh-patient-traffic", {
+            type: "raster",
+            tiles: [`${window.location.origin}/api/traffic/flow/{z}/{x}/{y}`],
+            tileSize: 256,
+            attribution: "",
+          });
+          instance.addLayer({
+            id: "gh-patient-traffic",
+            type: "raster",
+            source: "gh-patient-traffic",
+            paint: { "raster-opacity": 0.55 },
+          });
+        }
         if (!instance.getSource(ROUTE_SOURCE)) {
           instance.addSource(ROUTE_SOURCE, {
             type: "geojson",

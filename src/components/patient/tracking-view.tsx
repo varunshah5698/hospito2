@@ -33,6 +33,7 @@ import type {
 import { formatDateTimeIST, formatEta, formatTimeIST, relativeFromAge } from "@/lib/patient/format";
 import { EmergencySummaryCard } from "./emergency-summary-card";
 import { TrackingMap } from "./tracking-map";
+import { TrafficWeatherHazardBar } from "./traffic-weather-hazard-bar";
 
 const STAGE_SHORT: Record<TrackingStageKey, string> = {
   received: "Received",
@@ -315,6 +316,9 @@ export function TrackingView({ view, onCancel }: { view: PatientRequestView; onC
           )}
         </div>
       </Panel>
+
+      {/* Live traffic, weather and hazard badges */}
+      <TrafficWeatherHazardBar lat={view.location.lat} lon={view.location.lon} />
 
       {/* Cancel request button */}
       {view.status !== "HANDED_OVER" && view.status !== "AMBULANCE_UNAVAILABLE" && view.status !== "CANCELLED" && onCancel && (

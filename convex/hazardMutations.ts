@@ -1,4 +1,4 @@
-import { mutation } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { isDispatch, requireUser } from "./lib/authz";
 
@@ -53,6 +53,13 @@ export const createHazard = mutation({
       validUntil: args.isSimulated ? now + 3600000 : undefined,
     });
     return hazardId;
+  },
+});
+
+export const listActiveHazards = query({
+  args: {},
+  handler: async (ctx) => {
+    return await ctx.db.query("roadHazards").filter((q) => q.eq(q.field("status"), "active")).collect();
   },
 });
 
