@@ -305,11 +305,30 @@ export function AssistantChat({
                   {requestError}
                 </p>
               )}
+              {/* Phone number (required) */}
+              <div className="mt-2.5 space-y-1.5">
+                <label htmlFor="phone-early" className="text-[10px] font-semibold uppercase tracking-[0.07em] text-slate-400">
+                  Phone number <span className="text-rose-400">*required</span>
+                </label>
+                <input
+                  id="phone-early"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={contactPhone}
+                  onChange={(e) => onChangeContactPhone(e.target.value.replace(/[^+\d\s-]/g, "").slice(0, 20))}
+                  placeholder="e.g. +91 98xxxxxx"
+                  className="h-10 w-full rounded-lg border border-white/10 bg-[#0a1c38] px-2.5 text-[11.5px] text-slate-200 placeholder:text-slate-500 outline-none focus:border-blue-400/60"
+                />
+                <p className="text-[9.5px] leading-snug text-slate-500">
+                  Shared only with the assigned driver so they can call you.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={onRequestAmbulance}
-                disabled={requestPhase === "submitting"}
-                className="mt-2.5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,#e11d48,#be123c)] px-5 text-[13px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_14px_32px_-14px_rgba(225,29,72,0.95)] transition-all hover:brightness-110 disabled:cursor-wait disabled:opacity-70"
+                disabled={requestPhase === "submitting" || !contactPhone.trim()}
+                className="mt-2.5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,#e11d48,#be123c)] px-5 text-[13px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_14px_32px_-14px_rgba(225,29,72,0.95)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {requestPhase === "submitting" ? (
                   <>
@@ -321,6 +340,11 @@ export function AssistantChat({
                   </>
                 )}
               </button>
+              {!contactPhone.trim() && (
+                <p className="mt-1.5 text-center text-[10.5px] text-amber-200/90">
+                  Enter your phone number above. The Find Ambulance button appears after your phone number is set.
+                </p>
+              )}
               <p className="mt-1.5 text-center text-[10px] text-slate-500">
                 Skips remaining questions and sends the request with what is known so far.
               </p>
@@ -419,7 +443,7 @@ export function AssistantChat({
             <button
               type="button"
               onClick={onRequestAmbulance}
-              disabled={requestPhase === "submitting" || !location}
+              disabled={requestPhase === "submitting" || !location || !contactPhone.trim()}
               className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,#e11d48,#be123c)] px-5 text-[13px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_14px_32px_-14px_rgba(225,29,72,0.95)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {requestPhase === "submitting" ? (
@@ -463,9 +487,9 @@ export function AssistantChat({
               <p className="mt-1.5 text-[10px] leading-snug text-slate-500">
                 If you choose a hospital, the driver is sent there and it is recorded as your requested destination. Leave blank to let dispatch pick the nearest ready hospital.
               </p>
-              <label htmlFor="contact-phone" className="mt-3 block text-[10px] font-semibold uppercase tracking-[0.07em] text-slate-400">
-                Callback number for the driver (optional)
-              </label>
+                            <label htmlFor="contact-phone" className="mt-3 block text-[10px] font-semibold uppercase tracking-[0.07em] text-slate-400">
+                Phone number <span className="text-rose-400">*required</span>
+              </label>
               <input
                 id="contact-phone"
                 type="tel"

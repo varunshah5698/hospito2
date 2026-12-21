@@ -174,7 +174,7 @@ export function PatientPortal({
 
   // Poll the active request for live status, position, destination and timeline.
   const viewId = view?.id ?? null;
-  const terminal = view?.status === "HANDED_OVER" || view?.status === "AMBULANCE_UNAVAILABLE";
+  const terminal = view?.status === "HANDED_OVER" || view?.status === "AMBULANCE_UNAVAILABLE" || view?.status === "CANCELLED";
   useEffect(() => {
     if (!viewId || terminal) return;
     let stopped = false;
@@ -316,11 +316,15 @@ export function PatientPortal({
 
   const submitRequest = useCallback(async () => {
     if (view || requestPhase === "submitting") return;
-    const summary = assistant.summary ?? buildSummary(assistant.facts, assistant.lang);
+        const summary = assistant.summary ?? buildSummary(assistant.facts, assistant.lang);
     if (!location) {
       setRequestError(
         "Share your location first — tap “Use my location”, or choose a Mumbai area under the location card. Then request the ambulance.",
       );
+      return;
+    }
+    if (!contactPhone.trim()) {
+      setRequestError("Enter your phone number so the driver can contact you.");
       return;
     }
     setRequestError(null);
@@ -402,6 +406,19 @@ export function PatientPortal({
     void refreshPrevious();
   }, [assistant.lang, refreshPrevious]);
 
+    const cancelRequest = useCallback(async () => {
+    if (!view) return;
+    try {
+      const res = await fetch(`/api/patient/requests/${view.id}/cancel`, { method: "POST" });
+      if (!res.ok) throw new Error("Could not cancel the request.");
+      const json = (await res.json()) as { request?: PatientRequestView };
+      if (json.request) setView(json.request);
+      toast.success("Emergency request cancelled.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not cancel the request.");
+    }
+  }, [view]);
+
   const onEmergencyHome = useCallback(() => {
     if (view) {
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -409,7 +426,7 @@ export function PatientPortal({
     }
     setChatOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [view]);
+  }, [view]);
 
   const locked = view !== null;
 
@@ -449,7 +466,9 @@ export function PatientPortal({
                   <p className="text-[12.5px] font-semibold text-white">
                     {view.status === "HANDED_OVER"
                       ? "This simulated emergency journey is complete."
-                      : "No simulated ambulance is available."}
+                      : view.status === "CANCELLED"
+                        ? "This emergency request was cancelled."
+                        : "No simulated ambulance is available."}
                   </p>
                   <p className="text-[11px] text-slate-400">
                     {view.status === "HANDED_OVER"
@@ -493,7 +512,7 @@ export function PatientPortal({
               />
             </div>
             <div className="order-1 min-w-0 xl:order-2">
-              <TrackingView view={view} />
+              <TrackingView view={view} onCancel={cancelRequest} />
             </div>
           </div>
         </main>

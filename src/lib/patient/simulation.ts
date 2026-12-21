@@ -80,6 +80,7 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   ARRIVED_AT_HOSPITAL: "Ambulance arrived at hospital",
   HANDED_OVER: "Patient handed over",
   AMBULANCE_UNAVAILABLE: "Ambulance unavailable",
+  CANCELLED: "Request cancelled",
 };
 
 const PREFERRED_HOSPITAL_CATEGORY: Record<PatientEmergencyCategory, string | null> = {

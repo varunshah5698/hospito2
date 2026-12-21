@@ -108,7 +108,8 @@ export type RequestStatus =
   | "EN_ROUTE_TO_HOSPITAL"
   | "ARRIVED_AT_HOSPITAL"
   | "HANDED_OVER"
-  | "AMBULANCE_UNAVAILABLE";
+  | "AMBULANCE_UNAVAILABLE"
+  | "CANCELLED";
 
 export type TrackingStageKey =
   | "received"

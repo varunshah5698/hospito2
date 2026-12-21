@@ -40,6 +40,8 @@ export function toRequestStatus(status: DispatchStatus): RequestStatus {
       return "ARRIVED_AT_HOSPITAL";
     case "TRIP_COMPLETED":
       return "HANDED_OVER";
+    case "CANCELLED":
+      return "CANCELLED";
   }
 }
 
@@ -62,6 +64,8 @@ export function toStage(status: DispatchStatus): TrackingStageKey {
       return "arrived_hospital";
     case "TRIP_COMPLETED":
       return "handed_over";
+    case "CANCELLED":
+      return "received";
   }
 }
 
@@ -166,6 +170,8 @@ function statusDetailFor(status: DispatchStatus, etaMinutes: number | null, dest
       return `The ambulance has arrived at ${destinationName}.`;
     case "TRIP_COMPLETED":
       return `The patient has been handed over at ${destinationName}.`;
+    case "CANCELLED":
+      return "This emergency request was cancelled by the patient.";
   }
 }
 

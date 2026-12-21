@@ -634,6 +634,43 @@ export function applyDriverAction(
 
 /* ----------------------------- availability ----------------------------- */
 
+export function cancelRequest(
+  store: DispatchStore,
+  requestId: string,
+  now: number,
+): EmergencyRequestRecord {
+  const request = store.requests[requestId];
+  if (!request) throw new Error("Request not found");
+  const live = request.live;
+  if (!live) throw new Error("Live dispatch not found");
+
+  // Release the assigned driver if any  if (live.assignment) {
+    const driver = store.drivers[live.assignment.ambulanceId];
+    if (driver) {
+      driver.activeRequestId = null;
+      driver.status = driver.online ? "AVAILABLE" : "OFFLINE";
+      driver.updatedAt = now;
+      pushNotification(driver, {
+        tone: "info",
+        title: "Request cancelled",
+        body: `${request.emergencyId} was cancelled by the patient.`,
+      }, now);
+    }
+    live.assignment = null;
+  }
+  // Release any open offers  const offers = liveOffers(live);  for (const offer of offers) {
+    const driver = store.drivers[offer.ambulanceId] ?? null;    if (driver) {      pushNotification(driver, {
+        tone: "info",
+        title: "Request cancelled",
+        body: `${request.emergencyId} was cancelled by the patient.`,
+      }, now);      releaseOfferDriver(driver, request.id, now);    }  }  setOffers(live, []);  live.status = "CANCELLED";  live.timestamps.cancelledAt = now;  pushEvent(request, {
+    action: "request_cancelled",
+    actorRole: "patient",
+    actorId: "patient",
+    detail: "Patient cancelled the emergency request.",
+    patientVisible: true,
+  }, now);  recordUpdated(request, now);    return request;}
+
 export function setDriverAvailability(
   store: DispatchStore,
   driverId: string,

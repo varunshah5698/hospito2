@@ -164,6 +164,7 @@ const NEXT_ACTION: Record<DispatchStatus, { action: DriverActionName; label: str
   EN_ROUTE_TO_HOSPITAL: { action: "arrived_at_hospital", label: "Arrived at Hospital", tone: "primary" },
   ARRIVED_AT_HOSPITAL: { action: "complete_trip", label: "Complete Trip", tone: "success" },
   TRIP_COMPLETED: null,
+  CANCELLED: null,
 };
 
 const REPORT_LABEL: Record<ReportKind, string> = {

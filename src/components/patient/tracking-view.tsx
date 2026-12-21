@@ -15,6 +15,7 @@ import {
   PhoneCall,
   Radio,
   Siren,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Panel, PanelHeader } from "@/components/public/dashboard/primitives";
@@ -251,7 +252,7 @@ function AmbulanceCard({ view }: { view: PatientRequestView }) {
   );
 }
 
-export function TrackingView({ view }: { view: PatientRequestView }) {
+export function TrackingView({ view, onCancel }: { view: PatientRequestView; onCancel?: () => void }) {
   const [focus, setFocus] = useState<{ target: "all" | "hospital" | "patient"; nonce: number }>({
     target: "all",
     nonce: 0,
@@ -314,6 +315,19 @@ export function TrackingView({ view }: { view: PatientRequestView }) {
           )}
         </div>
       </Panel>
+
+      {/* Cancel request button */}
+      {view.status !== "HANDED_OVER" && view.status !== "AMBULANCE_UNAVAILABLE" && view.status !== "CANCELLED" && onCancel && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/10 px-3.5 text-[12px] font-semibold text-rose-200 transition-colors hover:bg-rose-500/20"
+          >
+            <X className="size-3.5" /> Cancel request
+          </button>
+        </div>
+      )}
 
       {/* Ambulance accepted notification */}
       {amb && !view.status.startsWith("HANDED") && (

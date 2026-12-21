@@ -17,7 +17,8 @@ export type DispatchStatus =
   | "PATIENT_PICKED_UP"
   | "EN_ROUTE_TO_HOSPITAL"
   | "ARRIVED_AT_HOSPITAL"
-  | "TRIP_COMPLETED";
+  | "TRIP_COMPLETED"
+  | "CANCELLED";
 
 export type DriverStatus =
   | "OFFLINE"
@@ -54,6 +55,7 @@ export const DISPATCH_STATUS_LABEL: Record<DispatchStatus, string> = {
   EN_ROUTE_TO_HOSPITAL: "En route to hospital",
   ARRIVED_AT_HOSPITAL: "Ambulance arrived at hospital",
   TRIP_COMPLETED: "Trip completed",
+  CANCELLED: "Request cancelled by patient",
 };
 
 export type GpsSource = "device" | "simulated_test";
