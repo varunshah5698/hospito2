@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@convex/_generated/api";
 import {
   AlertTriangle,
   Ambulance,
@@ -265,6 +267,7 @@ export function TrackingView({ view, onCancel }: { view: PatientRequestView; onC
   const nearby = view.nearby ?? [];
   const hospital = view.hospital;
   const amb = view.ambulance;
+  const hazards = useQuery(api.hazardMutations.listActiveHazards, {});
 
   return (
     <div className="space-y-4">
@@ -429,6 +432,7 @@ export function TrackingView({ view, onCancel }: { view: PatientRequestView; onC
           hospital={hospital ? { lat: hospital.lat, lon: hospital.lon } : null}
           route={mapRoute}
           simulated={amb?.source === "simulated_test"}
+          hazards={hazards?.map((h) => ({ lat: h.lat, lon: h.lon, title: h.title, severity: h.severity }))}
           focus={focus}
           className="h-[280px] w-full sm:h-[330px]"
         />

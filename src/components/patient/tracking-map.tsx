@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 
 const STYLE_URL = "https://tiles.openfreemap.org/styles/dark";
 const ROUTE_SOURCE = "gh-patient-route";
+const HAZARD_SOURCE = "gh-patient-hazards";
 
 const RECOLOR: Array<["background-color" | "fill-color" | "line-color" | "text-color", string, string]> = [
   ["background-color", "background", "#071224"],
@@ -49,6 +50,7 @@ export type TrackingMapProps = {
   hospital: { lat: number; lon: number } | null;
   route: [number, number][];
   simulated: boolean;
+  hazards?: { lat: number; lon: number; title?: string; severity?: string }[];
   /** Legend / aria label for the scene marker (defaults to the patient wording). */
   patientLabel?: string;
   /** Ask the map to refocus; changing `nonce` re-triggers the focus. */
@@ -64,6 +66,7 @@ export function TrackingMap({
   hospital,
   route,
   simulated,
+  hazards,
   patientLabel = "Your location",
   focus,
   className,
@@ -139,6 +142,24 @@ export function TrackingMap({
             type: "raster",
             source: "gh-patient-traffic",
             paint: { "raster-opacity": 0.55 },
+          });
+        }
+        if (!instance.getSource(HAZARD_SOURCE)) {
+          instance.addSource(HAZARD_SOURCE, {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] },
+          });
+          instance.addLayer({
+            id: "gh-patient-hazards",
+            type: "circle",
+            source: HAZARD_SOURCE,
+            paint: {
+              "circle-radius": 6,
+              "circle-color": "#f43f5e",
+              "circle-opacity": 0.8,
+              "circle-stroke-width": 2,
+              "circle-stroke-color": "#fff",
+            },
           });
         }
         if (!instance.getSource(ROUTE_SOURCE)) {
@@ -218,6 +239,20 @@ export function TrackingMap({
     const source = map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined;
     source?.setData(routeData(route));
   }, [route, ready]);
+
+  // Hazard markers.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const source = map.getSource(HAZARD_SOURCE) as GeoJSONSource | undefined;
+    if (!source) return;
+    const features = (hazards ?? []).map((h) => ({
+      type: "Feature" as const,
+      geometry: { type: "Point" as const, coordinates: [h.lon, h.lat] },
+      properties: { title: h.title, severity: h.severity },
+    }));
+    source.setData({ type: "FeatureCollection", features });
+  }, [hazards, ready]);
 
   // Markers: create once, then move with each update.
   useEffect(() => {

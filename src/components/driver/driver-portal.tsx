@@ -39,6 +39,8 @@ import { cn } from "@/lib/utils";
 import { haversineKm } from "@/lib/geo";
 import { pointAlong } from "@/lib/patient/simulation";
 import { DriverMap } from "./driver-map";
+import { useQuery } from "convex/react";
+import { api } from "@convex/_generated/api";
 import { TrafficWeatherHazardBar } from "@/components/patient/traffic-weather-hazard-bar";
 import type {
   DispatchStatus,
@@ -56,7 +58,7 @@ const DRIVER_KEY = "gh_driver_id";
 const VOICE_KEY = "gh_driver_voice";
 const GPS_POST_MS = 4000;
 const POLL_MS = 1500;
-const ROUTE_REFRESH_MS = 45_000;
+const ROUTE_REFRESH_MS = 30_000;
 const DEVIATION_ALERT_M = 80;
 
 type LatLon = { lat: number; lon: number };
@@ -202,6 +204,7 @@ export function DriverPortal() {
   const [voiceOn, setVoiceOn] = useState(true);
 
   const [route, setRoute] = useState<RouteState | null>(null);
+  const hazards = useQuery(api.hazardMutations.listActiveHazards, {});
   const [routeNonce, setRouteNonce] = useState(0);
   const [routeBusy, setRouteBusy] = useState(false);
   const [deviation, setDeviation] = useState(false);
@@ -882,6 +885,7 @@ export function DriverPortal() {
               route={selectedAlt?.geometry ?? []}
               alternatives={(route?.alternatives ?? []).map((a, i) => (i === route?.selectedIndex ? [] : a.geometry)).filter((g) => g.length > 1)}
               follow={trip.status === "EN_ROUTE_TO_PATIENT" || trip.status === "EN_ROUTE_TO_HOSPITAL" ? "all" : "all"}
+              hazards={hazards?.map((h) => ({ lat: h.lat, lon: h.lon, title: h.title, severity: h.severity }))}
             />
 
             {/* Top overlay bar */}
