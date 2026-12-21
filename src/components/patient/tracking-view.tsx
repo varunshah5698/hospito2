@@ -260,6 +260,7 @@ export function TrackingView({ view }: { view: PatientRequestView }) {
     setFocus((f) => ({ target, nonce: f.nonce + 1 }));
 
   const mapRoute = useMemo(() => view.route.geometry, [view.route.geometry]);
+  const nearby = view.nearby ?? [];
   const hospital = view.hospital;
   const amb = view.ambulance;
 
@@ -355,6 +356,52 @@ export function TrackingView({ view }: { view: PatientRequestView }) {
 
       {/* Ambulance + ETA */}
       <AmbulanceCard view={view} />
+
+      {/* Nearby ambulances */}
+      {nearby.length > 0 && !view.ambulance && (
+        <Panel className="p-3.5">
+          <p className="flex items-center gap-2 text-[12px] font-semibold text-white">
+            <Ambulance className="size-4 text-blue-300" /> Nearby available ambulances
+            <span className="ml-auto text-[10px] font-normal text-slate-500">{nearby.length} found</span>
+          </p>
+          <ul className="mt-2.5 space-y-1.5">
+            {nearby.map((a) => (
+              <li
+                key={a.ambulanceId}
+                className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5"
+              >
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-blue-500/15 text-blue-300">
+                  <Ambulance className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-semibold text-slate-100">{a.code}</p>
+                  <p className="truncate text-[10px] text-slate-400">
+                    {a.categoryLabel} · {a.distanceKm} km · {a.etaMinutes !== null ? `${a.etaMinutes} min` : "—"}
+                    {a.positionSource !== "device" && (
+                      <span className="ml-1 text-amber-300/80">({a.positionSource === "base" ? "base location" : "simulated"})</span>
+                    )}
+                  </p>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                    a.status === "offered"
+                      ? "bg-amber-400/15 text-amber-300"
+                      : a.status === "assigned"
+                        ? "bg-emerald-400/15 text-emerald-300"
+                        : "bg-white/5 text-slate-400"
+                  }`}
+                >
+                  {a.status}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[9.5px] text-slate-500">
+            Ambulance positions and ETAs are {nearby.some((a) => a.trafficAware) ? "traffic-aware" : "road-network estimates"}.
+            {nearby.some((a) => a.positionSource === "base") && " Some positions are base locations (no live GPS yet)."}
+          </p>
+        </Panel>
+      )}
 
       {/* Live map */}
       <div className="space-y-2">

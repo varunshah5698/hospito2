@@ -2,9 +2,8 @@ import { connection } from "next/server";
 import { api } from "@convex/_generated/api";
 import { publicQuery } from "@/lib/convex/server";
 import { buildPublicDashboard, type DashboardSnapshot } from "@/lib/public-dashboard";
-import { PatientPortal } from "@/components/patient/patient-portal";
+import { AmbulanceRequestPage } from "@/components/patient/ambulance-request-page";
 
-// Live network snapshot is read per request; a static copy would go stale.
 export const instant = false;
 
 export const metadata = {
@@ -23,7 +22,7 @@ export default async function EmergencyPage() {
   }
   const data = buildPublicDashboard(snapshot);
   return (
-    <PatientPortal
+    <AmbulanceRequestPage
       networkAvailable={data.available}
       hospitalCount={data.hospitals.length}
     />
