@@ -16,6 +16,7 @@ import type * as coordination from "../coordination.js";
 import type * as crons from "../crons.js";
 import type * as dashboard from "../dashboard.js";
 import type * as fleet from "../fleet.js";
+import type * as hazardMutations from "../hazardMutations.js";
 import type * as hazards from "../hazards.js";
 import type * as hospitalOps from "../hospitalOps.js";
 import type * as hospitals from "../hospitals.js";
@@ -47,6 +48,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   dashboard: typeof dashboard;
   fleet: typeof fleet;
+  hazardMutations: typeof hazardMutations;
   hazards: typeof hazards;
   hospitalOps: typeof hospitalOps;
   hospitals: typeof hospitals;
