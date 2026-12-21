@@ -82,7 +82,7 @@ export function AppShell({
   );
 
   return (
-    <div className="flex min-h-screen bg-[var(--color-canvas)]">
+    <div className="flex min-h-screen bg-[var(--color-canvas)]" data-hospital-theme>
       {/* Sidebar */}
       <aside
         className={cn(

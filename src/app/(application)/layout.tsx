@@ -46,7 +46,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[var(--color-canvas)]" />}>
+    <Suspense fallback={<div className="min-h-screen bg-[var(--color-canvas)]" data-hospital-theme />}>
       <Shell>{children}</Shell>
     </Suspense>
   );
